@@ -11,6 +11,31 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 60 — OpenCode Go is a plan, not a URL you have to remember — 2026-11-26
+
+Plan: `docs/plans/phase_60_plan.md`. No migration: `llm_keys.base_url` already carried the host.
+
+### Changed
+
+- **OpenCode's plan is a choice in Settings → Model providers.** `Zen — pay-as-you-go`,
+  `Go — subscription` and `Custom URL` replace the free-text base URL for that provider, so a Go
+  subscription no longer depends on remembering `/inference/go/`. The value stored is still
+  `base_url` (`NULL` = Zen), so existing keys need no backfill.
+- **The key card and the model picker name the host.** The card reads `Plan: Go` / `Plan: Zen`, and
+  the picker's note is `OpenCode Go` or `OpenCode Zen` instead of a bare `OpenCode`, so "which host
+  is this key on" is answerable without opening Settings.
+- **A `402` is now an instruction.** On the Zen host it says a Go subscription must call the Go host
+  and how to switch (a Zen key still needs a top-up); on Go it names the exhausted quota; the
+  provider's own body stays appended for diagnosis. Mapped on the completion *and* the discussion
+  stream path, so Explore/discussion answers the same thing.
+
+### Added
+
+- `llm_service.opencode_plan()` / `opencode_label()` — one classifier for `zen | go | custom`,
+  derived from the stored URL so a key written before this phase classifies correctly.
+- Tests: plan classification, both `402` wordings, a custom relay left unrewritten, the stream path,
+  the key-test label and the catalogue note.
+
 ## Phase 59 — Check now: a watch the operator can trigger by hand — 2026-11-20
 
 Plan: `docs/plans/phase_59_plan.md`. No migration; `review_watches` already carried every column.

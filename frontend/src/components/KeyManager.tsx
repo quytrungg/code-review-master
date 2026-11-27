@@ -48,6 +48,25 @@ const LLM_OPTIONS = [
   { value: "ollama_local", label: "Ollama (local)", needsSecret: false, needsModel: true },
 ];
 
+// OpenCode answers on two hosts that bill differently: Zen is pay-as-you-go, Go is the
+// subscription. A Go key sent to Zen authenticates, lists models, then fails the first completion
+// with "Insufficient balance", so the plan is a choice here instead of a URL to remember.
+const OPENCODE_GO_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
+
+const OPENCODE_PLANS = [
+  { value: "zen", label: "Zen — pay-as-you-go" },
+  { value: "go", label: "Go — subscription" },
+  { value: "custom", label: "Custom URL" },
+];
+
+/** The plan a stored key is on, from its base URL (NULL means the Zen default). */
+function opencodePlanLabel(baseUrl: string | null): string {
+  if (!baseUrl) return "Zen";
+  if (baseUrl.includes("/inference/go/")) return "Go";
+  if (baseUrl.includes("opencode.ai/inference")) return "Zen";
+  return "Custom URL";
+}
+
 function ErrorText({ children }: { children: string | null }) {
   if (!children) return null;
   return (
@@ -284,6 +303,7 @@ export function LLMKeys({
   const [claudeMode, setClaudeMode] = useState<"api_key" | "oauth">("api_key");
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
+  const [opencodePlan, setOpencodePlan] = useState("zen");
   const [defaultModel, setDefaultModel] = useState("");
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
@@ -302,6 +322,7 @@ export function LLMKeys({
   function changeProvider(next: string) {
     setProvider(next);
     setClaudeMode("api_key");
+    setOpencodePlan("zen");
     setOauthStart(null);
     setOauthCode("");
     setOauthError(null);
@@ -321,7 +342,14 @@ export function LLMKeys({
       await onCreate({
         provider: provider as LLMKeyCreate["provider"],
         api_key: option.needsSecret ? apiKey.trim() : null,
-        base_url: baseUrl.trim() || null,
+        base_url:
+          provider === "opencode"
+            ? opencodePlan === "go"
+              ? OPENCODE_GO_BASE_URL
+              : opencodePlan === "zen"
+                ? null
+                : baseUrl.trim() || null
+            : baseUrl.trim() || null,
         default_model: defaultModel.trim() || null,
         label: label.trim() || null,
       });
@@ -391,7 +419,15 @@ export function LLMKeys({
           provider={key.provider}
           secret={key.api_key_masked}
           detail={
-            [key.default_model, key.label, key.base_url].filter(Boolean).join(" · ") || null
+            [
+              key.default_model,
+              key.label,
+              key.provider === "opencode"
+                ? `Plan: ${opencodePlanLabel(key.base_url)}`
+                : key.base_url,
+            ]
+              .filter(Boolean)
+              .join(" · ") || null
           }
           active={key.id === activeId}
           signedIn={key.auth_type === "oauth"}
@@ -447,24 +483,48 @@ export function LLMKeys({
           ) : null}
           {signingIn ? null : (
             <>
-              <div className="min-w-[190px] flex-1 space-y-1">
-                <Label>{provider === "ollama_local" ? "Base URL" : "Base URL (optional)"}</Label>
-                <Input
-                  value={baseUrl}
-                  onChange={(event) => setBaseUrl(event.target.value)}
-                  placeholder={
-                    provider === "ollama_local"
-                      ? "http://localhost:11434"
-                      : provider === "openai"
-                        ? "https://api.openai.com/v1"
-                        : provider === "opencode"
-                          ? "https://opencode.ai/inference/openai/v1"
+              {provider === "opencode" ? (
+                <div className="w-52 space-y-1">
+                  <Label>Plan</Label>
+                  <Select
+                    value={opencodePlan}
+                    onChange={(event) => setOpencodePlan(event.target.value)}
+                  >
+                    {OPENCODE_PLANS.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              ) : (
+                <div className="min-w-[190px] flex-1 space-y-1">
+                  <Label>{provider === "ollama_local" ? "Base URL" : "Base URL (optional)"}</Label>
+                  <Input
+                    value={baseUrl}
+                    onChange={(event) => setBaseUrl(event.target.value)}
+                    placeholder={
+                      provider === "ollama_local"
+                        ? "http://localhost:11434"
+                        : provider === "openai"
+                          ? "https://api.openai.com/v1"
                           : provider === "ollama_cloud"
                             ? "https://ollama.com"
                             : "https://api.anthropic.com"
-                  }
-                />
-              </div>
+                    }
+                  />
+                </div>
+              )}
+              {provider === "opencode" && opencodePlan === "custom" ? (
+                <div className="min-w-[190px] flex-1 space-y-1">
+                  <Label>Base URL</Label>
+                  <Input
+                    value={baseUrl}
+                    onChange={(event) => setBaseUrl(event.target.value)}
+                    placeholder="https://your-relay/v1"
+                  />
+                </div>
+              ) : null}
               <div className="w-44 space-y-1">
                 <Label>Default model</Label>
                 <Input

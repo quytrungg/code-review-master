@@ -77,7 +77,7 @@ def test_generate_raises_when_the_relay_reports_length(monkeypatch):
         )
 
     message = str(caught.value)
-    assert "OpenCode stopped at its 4096-token output limit" in message
+    assert "OpenCode Zen stopped at its 4096-token output limit" in message
     assert "4096 tokens went to reasoning" in message
     assert "LLM_EVOLVE_MAX_TOKENS" in message
     assert "empty response" not in message

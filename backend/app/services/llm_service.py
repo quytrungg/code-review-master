@@ -32,6 +32,14 @@ OLLAMA_LOCAL = "ollama-local"
 # Completions transport reaches every model in its catalogue.
 OPENCODE = "opencode"
 OPENCODE_URL = "https://opencode.ai/inference/openai/v1"
+# The same service also answers on a subscription host. A Go key authenticates against Zen and then
+# fails the completion on billing (`HTTP 402 … pay-as-you-go`), so the host — not the secret — is
+# what an operator gets wrong; see `opencode_plan`.
+OPENCODE_GO_URL = "https://opencode.ai/inference/go/openai/v1"
+OPENCODE_PLAN_ZEN = "zen"
+OPENCODE_PLAN_GO = "go"
+OPENCODE_PLAN_CUSTOM = "custom"
+
 # The OpenCode relay demands x-opencode-session and refuses requests without it (HTTP 400
 # MissingSessionID) — the Go subscription relay in particular. One id per process is stable enough
 # for the relay's routing/affinity and carries no account or prompt data; Zen accepts and ignores it.
@@ -274,6 +282,58 @@ def resolve_endpoint(credentials: LLMCredentials, model: ModelRef) -> tuple[str,
             )
         return (credentials.base_url or ANTHROPIC_DEFAULT_URL).rstrip("/"), {}
     raise LLMError(f"Provider '{model.provider}' is not supported.")
+
+
+def opencode_plan(base_url: str | None) -> str:
+    """Which OpenCode host a key talks to: `zen`, `go` or a `custom` relay.
+
+    Derived from the URL on purpose — nothing new is persisted, so a key written before this
+    existed (or by a script) classifies the same way. A NULL base URL is Zen, the provider default.
+    """
+    url = (base_url or OPENCODE_URL).strip().rstrip("/").lower()
+    if "/inference/go/" in url:
+        return OPENCODE_PLAN_GO
+    if url.startswith("https://opencode.ai/inference"):
+        return OPENCODE_PLAN_ZEN
+    return OPENCODE_PLAN_CUSTOM
+
+
+def opencode_label(base_url: str | None) -> str:
+    """The host's name for a note, a probe or an error: `OpenCode Go` / `OpenCode Zen`."""
+    plan = opencode_plan(base_url)
+    if plan == OPENCODE_PLAN_GO:
+        return "OpenCode Go"
+    if plan == OPENCODE_PLAN_ZEN:
+        return "OpenCode Zen"
+    return "OpenCode"
+
+
+def _opencode_http_error(
+    status_code: int, body: str, base_url: str, label: str
+) -> LLMError | None:
+    """Turn a billing rejection into the instruction the operator needs, or None.
+
+    A Go subscription authenticates against the Zen host and is then billed pay-as-you-go, so the
+    provider's own words ("Insufficient balance") describe a plan mismatch, not an empty wallet.
+    Only a 402 is rewritten; every other status keeps its plain form.
+    """
+    if status_code != 402:
+        return None
+    plan = opencode_plan(base_url)
+    if plan == OPENCODE_PLAN_ZEN:
+        advice = (
+            "This key may be an OpenCode Go subscription pointed at the Zen host. Open Settings → "
+            "Model providers and set the plan to OpenCode Go; a Zen key instead needs a balance "
+            "top-up."
+        )
+    elif plan == OPENCODE_PLAN_GO:
+        advice = (
+            "The Go subscription could not pay for this request. Check the subscription's quota in "
+            "the OpenCode console."
+        )
+    else:
+        advice = "The host reported no balance for this key."
+    return LLMError(f"{label} returned HTTP 402: {advice} {body[:200]}", status_code=402)
 
 
 async def probe_ollama(
@@ -635,7 +695,11 @@ async def generate(
                     config,
                     json_mode,
                     provider=model.provider,
-                    label="OpenAI" if model.provider == OPENAI else "OpenCode",
+                    label=(
+                        "OpenAI"
+                        if model.provider == OPENAI
+                        else opencode_label(credentials.base_url)
+                    ),
                     max_tokens=output_limit,
                     reasoning_effort=reasoning_effort,
                 )
@@ -808,7 +872,14 @@ async def _generate_openai(
     if response.status_code == 404:
         raise LLMError(f"{label} does not have the model '{name}'. Check the model name.")
     if response.status_code != 200:
-        raise LLMError(f"{label} returned HTTP {response.status_code}: {response.text[:300]}")
+        mapped = (
+            _opencode_http_error(response.status_code, response.text, base_url, label)
+            if provider == OPENCODE
+            else None
+        )
+        raise mapped or LLMError(
+            f"{label} returned HTTP {response.status_code}: {response.text[:300]}"
+        )
 
     try:
         body = response.json()
@@ -953,7 +1024,11 @@ async def stream(
                 config,
                 on_delta,
                 provider=model.provider,
-                label="OpenAI" if model.provider == OPENAI else "OpenCode",
+                label=(
+                    "OpenAI"
+                    if model.provider == OPENAI
+                    else opencode_label(credentials.base_url)
+                ),
                 max_tokens=output_limit,
                 reasoning_effort=reasoning_effort,
             )
@@ -1108,7 +1183,14 @@ async def _stream_openai(
                     )
                 if response.status_code != 200:
                     await response.aread()
-                    raise LLMError(
+                    mapped = (
+                        _opencode_http_error(
+                            response.status_code, response.text, base_url, label
+                        )
+                        if provider == OPENCODE
+                        else None
+                    )
+                    raise mapped or LLMError(
                         f"{label} returned HTTP {response.status_code}: {response.text[:300]}"
                     )
                 async for line in response.aiter_lines():

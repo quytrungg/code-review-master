@@ -82,7 +82,9 @@ async def list_models(user: CurrentUser, db: Session = Depends(get_db)) -> Model
             # OpenCode's catalogue needs the key (401 without one), so the probe is the listing:
             # it reports both the models and why they are missing.
             ok, detail, metadata = await llm_service.probe_openai(
-                key.api_key or "", base_url=key.effective_base_url, label="OpenCode"
+                key.api_key or "",
+                base_url=key.effective_base_url,
+                label=llm_service.opencode_label(key.effective_base_url),
             )
             names = list(metadata.get("models", [])) if ok and metadata else []
             if not names and key.default_model:
@@ -98,7 +100,12 @@ async def list_models(user: CurrentUser, db: Session = Depends(get_db)) -> Model
                         label=name,
                         provider=llm_service.OPENCODE,
                         available=ok,
-                        note=note or ("OpenCode" if ok else detail),
+                        note=note
+                        or (
+                            llm_service.opencode_label(key.effective_base_url)
+                            if ok
+                            else detail
+                        ),
                     ),
                 )
         elif key.provider == "ollama_cloud":
