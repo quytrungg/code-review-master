@@ -86,6 +86,32 @@ def test_opencode_without_a_key_is_an_error_not_a_request():
         )
 
 
+# --- plan (Zen vs Go) -------------------------------------------------------------------------
+
+
+def test_opencode_plan_classifies_the_two_hosts_and_a_custom_relay():
+    assert llm_service.opencode_plan(None) == llm_service.OPENCODE_PLAN_ZEN
+    assert llm_service.opencode_plan("https://opencode.ai/inference/openai/v1") == (
+        llm_service.OPENCODE_PLAN_ZEN
+    )
+    assert llm_service.opencode_plan("https://opencode.ai/inference/go/openai/v1") == (
+        llm_service.OPENCODE_PLAN_GO
+    )
+    # A trailing slash must not fall through to `custom`.
+    assert llm_service.opencode_plan("https://opencode.ai/inference/go/openai/v1/") == (
+        llm_service.OPENCODE_PLAN_GO
+    )
+    assert llm_service.opencode_plan("https://relay.internal/v1") == (
+        llm_service.OPENCODE_PLAN_CUSTOM
+    )
+
+
+def test_opencode_label_names_the_host():
+    assert llm_service.opencode_label(None) == "OpenCode Zen"
+    assert llm_service.opencode_label(llm_service.OPENCODE_GO_URL) == "OpenCode Go"
+    assert llm_service.opencode_label("https://relay.internal/v1") == "OpenCode"
+
+
 # --- catalog -----------------------------------------------------------------------------------
 
 
@@ -116,8 +142,39 @@ def test_catalog_lists_opencode_models_under_their_own_prefix(client, monkeypatc
     entry = next(model for model in body["models"] if model["id"] == "opencode:kimi-k2.6")
     assert entry["provider"] == "opencode"
     assert entry["available"] is True
-    assert entry["note"] == "OpenCode"
-    assert calls == {"label": "OpenCode", "base_url": "https://opencode.ai/inference/openai/v1"}
+    # The note names the host that answered, so "which OpenCode is this key on" is answerable
+    # from the picker without reading Settings.
+    assert entry["note"] == "OpenCode Zen"
+    assert calls == {
+        "label": "OpenCode Zen",
+        "base_url": "https://opencode.ai/inference/openai/v1",
+    }
+
+
+def test_a_go_key_lists_its_own_catalogue_under_the_go_note(client, monkeypatch):
+    # The client is session-scoped and `llm_keys` survives between tests, so other OpenCode keys
+    # may already own a model id (the catalogue dedupes by id, first key wins). What this pins is
+    # that the route probes the Go key with the Go host and the Go label — the note mapping itself
+    # is covered by `test_opencode_label_names_the_host`.
+    probed: list[tuple[str, str | None]] = []
+
+    async def fake_probe(api_key, base_url=None, timeout=10.0, label="OpenAI"):
+        probed.append((label, base_url))
+        return True, "17 model(s) available", {"models": ["go-only-model"]}
+
+    monkeypatch.setattr(llm_service, "probe_openai", fake_probe)
+    create_llm_key(
+        client,
+        provider="opencode",
+        api_key="oc-go-key",
+        base_url=llm_service.OPENCODE_GO_URL,
+    )
+
+    body = client.get("/api/models").json()
+    entry = next(m for m in body["models"] if m["id"] == "opencode:go-only-model")
+
+    assert entry["available"] is True
+    assert ("OpenCode Go", llm_service.OPENCODE_GO_URL) in probed
 
 
 def test_a_rejected_opencode_key_lists_the_fallback_pair_as_unavailable(client, monkeypatch):
@@ -233,7 +290,7 @@ def test_a_rejected_opencode_key_names_opencode_in_the_error(monkeypatch):
         provider="opencode", api_key="bad-key", base_url=None
     )
 
-    with pytest.raises(llm_service.LLMError, match="OpenCode rejected the API key"):
+    with pytest.raises(llm_service.LLMError, match="OpenCode Zen rejected the API key"):
         asyncio.run(
             llm_service.generate(
                 credentials,
@@ -279,6 +336,93 @@ def test_stream_routes_opencode_through_the_sse_reader(monkeypatch):
     assert (result.prompt_tokens, result.completion_tokens) == (90, 12)
 
 
+# --- billing rejection (402) -------------------------------------------------------------------
+
+_402_BODY = {
+    "error": {
+        "type": "invalid_request_error",
+        "message": (
+            "Insufficient balance. This request is pay-as-you-go, billed to OpenCode Models "
+            "credits."
+        ),
+    }
+}
+
+
+def _generate_and_capture_402(monkeypatch, base_url):
+    """Generate against a host that answers 402, and return the error the operator would see."""
+
+    def handler(request):
+        return httpx.Response(402, json=_402_BODY)
+
+    _mock_client(monkeypatch, handler)
+    credentials = llm_service.LLMCredentials(
+        provider="opencode", api_key="oc-key", base_url=base_url
+    )
+
+    with pytest.raises(llm_service.LLMError) as raised:
+        asyncio.run(
+            llm_service.generate(
+                credentials,
+                llm_service.parse_model_id("opencode:deepseek-v4.1-flash"),
+                "system",
+                "user",
+                purpose="ingest",
+            )
+        )
+    return raised.value
+
+
+def test_a_402_on_the_zen_host_tells_the_operator_to_switch_to_go(monkeypatch):
+    error = _generate_and_capture_402(monkeypatch, None)
+
+    assert error.status_code == 402
+    assert "set the plan to OpenCode Go" in error.detail
+    # The provider's own words survive, so the reason is still diagnosable.
+    assert "Insufficient balance" in error.detail
+
+
+def test_a_402_on_the_go_host_names_the_quota_not_the_host(monkeypatch):
+    error = _generate_and_capture_402(monkeypatch, llm_service.OPENCODE_GO_URL)
+
+    assert error.status_code == 402
+    assert "set the plan to OpenCode Go" not in error.detail
+    assert "quota" in error.detail
+
+
+def test_a_402_on_a_custom_relay_is_not_rewritten_as_a_plan_mismatch(monkeypatch):
+    error = _generate_and_capture_402(monkeypatch, "https://relay.internal/v1")
+
+    assert error.status_code == 402
+    assert "set the plan to OpenCode Go" not in error.detail
+    assert "no balance" in error.detail
+
+
+def test_the_discussion_stream_maps_a_402_the_same_way(monkeypatch):
+    def handler(request):
+        return httpx.Response(402, json=_402_BODY)
+
+    _mock_client(monkeypatch, handler)
+    credentials = llm_service.LLMCredentials(
+        provider="opencode", api_key="oc-key", base_url=None
+    )
+
+    with pytest.raises(llm_service.LLMError) as raised:
+        asyncio.run(
+            llm_service.stream(
+                credentials,
+                llm_service.parse_model_id("opencode:deepseek-v4.1-flash"),
+                "system",
+                "user",
+                on_delta=lambda _chunk: None,
+                purpose="discuss",
+            )
+        )
+
+    assert raised.value.status_code == 402
+    assert "set the plan to OpenCode Go" in raised.value.detail
+
+
 # --- probe -------------------------------------------------------------------------------------
 
 
@@ -302,9 +446,29 @@ def test_key_test_probes_opencode_with_its_own_label(client, monkeypatch):
         "metadata": {"models": ["kimi-k2.6"]},
     }
     assert seen == {
-        "label": "OpenCode",
+        "label": "OpenCode Zen",
         "base_url": "https://opencode.ai/inference/openai/v1",
     }
+
+
+def test_key_test_names_the_go_host_for_a_go_key(client, monkeypatch):
+    seen = {}
+
+    async def fake_probe(api_key, base_url=None, timeout=10.0, label="OpenAI"):
+        seen["label"] = label
+        seen["base_url"] = base_url
+        return True, "17 model(s) available", {"models": ["deepseek-v4.1-flash"]}
+
+    monkeypatch.setattr(llm_service, "probe_openai", fake_probe)
+    key = create_llm_key(
+        client, provider="opencode", api_key="oc-go-key", base_url=llm_service.OPENCODE_GO_URL
+    )
+
+    response = client.post(f"/api/keys/llm/{key['id']}/test")
+
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
+    assert seen == {"label": "OpenCode Go", "base_url": llm_service.OPENCODE_GO_URL}
 
 
 def test_opencode_key_is_stored_masked_and_revealable(client):

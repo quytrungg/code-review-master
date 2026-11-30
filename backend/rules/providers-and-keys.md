@@ -8,11 +8,15 @@ Applies to everything under `backend/`. Root `AGENTS.md` §5 points here; storag
 Model ids are `<provider>:<name>` (`claude`, `openai`, `opencode`, `ollama-cloud`, `ollama-local`)
 and the prefix is persisted in `model_used`; a legacy `ollama:` id resolves to cloud. `opencode`
 reuses the Chat Completions adapter against `https://opencode.ai/inference/openai/v1` (bearer key,
-base URL overridable per key) — it is a dispatch branch, not a fourth transport. An OpenCode **Go**
-key must set its base URL to `https://opencode.ai/inference/go/openai/v1`, and every OpenCode call
-carries `x-opencode-session` (one id per process; Zen ignores it) — the Go relay answers
-`HTTP 400 MissingSessionID` without it, and a Go key left on the Zen host answers
-`HTTP 402 Insufficient balance`. The host comes from the URL,
+base URL overridable per key) — it is a dispatch branch, not a fourth transport. **One provider,
+two hosts:** Zen (`/inference/openai/v1`) bills pay-as-you-go, Go (`/inference/go/openai/v1`) is the
+subscription. Settings offers the plan as a choice and stores it in `base_url` (`NULL` = Zen), and
+`llm_service.opencode_plan()` classifies a stored URL into `zen | go | custom` — never compare hosts
+by string equality at a call site. Every OpenCode call carries `x-opencode-session` (one id per
+process; Zen ignores it) — the Go relay answers `HTTP 400 MissingSessionID` without it. Billing
+failures are rewritten, not passed through: a `402` on the **Zen** host raises the "this may be a Go
+subscription pointed at Zen, set the plan to Go" error, a `402` on Go names the exhausted quota, and
+the provider's own body stays appended. The host comes from the URL,
 not from settings: `code_reviews.vcs` records `github` or `gitlab` and every later call (fetch, diff,
 publish) dispatches on it. Ollama `format: json` is for review generation only; discussion needs
 prose.

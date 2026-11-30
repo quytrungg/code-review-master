@@ -342,7 +342,7 @@ async def test_llm(key: LLMKey) -> tuple[bool, str, dict | None]:
         return await llm_service.probe_openai(key.api_key or "", base_url=base_url)
     if key.provider == "opencode":
         return await llm_service.probe_openai(
-            key.api_key or "", base_url=base_url, label="OpenCode"
+            key.api_key or "", base_url=base_url, label=llm_service.opencode_label(base_url)
         )
     if key.provider == "ollama_cloud":
         return await llm_service.probe_ollama(
