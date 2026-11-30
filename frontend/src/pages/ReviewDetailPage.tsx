@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { FileSearch, Loader2, RefreshCw, RotateCw } from "lucide-react";
+import { Check, FileSearch, Loader2, RefreshCw, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { CodeSnippetBox } from "@/components/CodeSnippetBox";
@@ -36,6 +36,9 @@ export function ReviewDetailPage() {
   const [filter, setFilter] = useState<ThreadFilter>("all");
   const [syncing, setSyncing] = useState(false);
   const [decidingRoundId, setDecidingRoundId] = useState<number | null>(null);
+  // Bulk selection: round ids, because a round is the thing a decision acts on.
+  const [bulkSelected, setBulkSelected] = useState<Set<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [applying, setApplying] = useState(false);
   const [threadErrors, setThreadErrors] = useState<Record<number, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
@@ -301,6 +304,48 @@ export function ReviewDetailPage() {
     }
   }
 
+  /**
+   * One request decides every selected round. The wording is the draft each round already has, so
+   * nothing is rewritten here — open a comment to reword it before Apply.
+   */
+  async function bulkDecide(decision: RoundDecision) {
+    if (!review || bulkSelected.size === 0) return;
+    setBulkBusy(true);
+    setActionError(null);
+    setNotice(null);
+    try {
+      const response = await api.decideRoundsBulk(review.id, {
+        decision,
+        round_ids: [...bulkSelected],
+      });
+      setReview(response.review);
+      setBulkSelected(new Set());
+      const done = response.accepted.length;
+      const verb = decision === "accept" ? "Accepted" : "Pushed back";
+      const skipped = response.skipped.length;
+      setNotice(
+        skipped === 0
+          ? `${verb} ${done} comment${done === 1 ? "" : "s"}. Apply when you are ready.`
+          : `${verb} ${done} · ${skipped} skipped: ${response.skipped[0].reason}`,
+      );
+    } catch (error) {
+      setActionError(
+        error instanceof ApiError ? error.message : "Could not update the selected comments",
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  function toggleBulk(roundIds: number[]) {
+    setBulkSelected((current) => {
+      const next = new Set(current);
+      const allIn = roundIds.length > 0 && roundIds.every((id) => next.has(id));
+      roundIds.forEach((id) => (allIn ? next.delete(id) : next.add(id)));
+      return next;
+    });
+  }
+
   if (loading) {
     return (
       <p className="flex items-center gap-2 text-sm text-inkMuted">
@@ -368,6 +413,25 @@ export function ReviewDetailPage() {
     line_number: thread.line_number,
     excerpt: (thread.messages[0]?.content ?? "").replace(/\s+/g, " ").slice(0, 90),
   }));
+  // A round can be decided until it is published; that is the unit the bulk bar acts on.
+  const decidableByThread = new Map(
+    threads.map((thread) => [
+      thread.id,
+      thread.rounds.filter((round) => round.status !== "published").map((round) => round.id),
+    ]),
+  );
+  const selectableIds = visibleThreads.flatMap((thread) => decidableByThread.get(thread.id) ?? []);
+  const allSelected =
+    selectableIds.length > 0 && selectableIds.every((roundId) => bulkSelected.has(roundId));
+  // A thread's checkbox mirrors all of its decidable rounds; empty `every` must not read as "on".
+  const bulkStateFor = (threadId: number) => {
+    const roundIds = decidableByThread.get(threadId) ?? [];
+    return {
+      selectable: roundIds.length > 0,
+      checked: roundIds.length > 0 && roundIds.every((roundId) => bulkSelected.has(roundId)),
+      toggle: () => toggleBulk(roundIds),
+    };
+  };
 
   return (
     <div className="flex flex-col gap-4 pb-44">
@@ -420,6 +484,62 @@ export function ReviewDetailPage() {
       ) : (
         <>
           <ThreadFilterBar value={filter} counts={counts} onChange={setFilter} />
+
+          {selectableIds.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-surfaceMuted/40 px-3 py-2">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink">
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  onChange={() => toggleBulk(selectableIds)}
+                  aria-label="Select every finding that can still be decided"
+                  className="h-3.5 w-3.5 cursor-pointer accent-accent"
+                />
+                Select all ({selectableIds.length})
+              </label>
+              <span className="text-xs text-inkMuted">
+                {bulkSelected.size === 0 ? "Nothing selected" : `${bulkSelected.size} selected`}
+              </span>
+              <div className="ml-auto flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={bulkSelected.size === 0 || bulkBusy}
+                  onClick={() => void bulkDecide("accept")}
+                  title="Accept every selected comment; each keeps the wording it already has"
+                >
+                  {bulkBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                  Accept selected
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={bulkSelected.size === 0 || bulkBusy}
+                  onClick={() => void bulkDecide("push_back")}
+                  title="Withdraw every selected comment; nothing is posted for them"
+                >
+                  <X className="h-3.5 w-3.5" /> Push back selected
+                </Button>
+                {bulkSelected.size > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setBulkSelected(new Set())}
+                    className="text-[11px] text-inkMuted transition-colors hover:text-ink"
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+              <p className="basis-full text-[11px] text-inkMuted">
+                Bulk accept keeps each comment&apos;s drafted wording — open one to reword it before
+                Apply.
+              </p>
+            </div>
+          ) : null}
           {visibleThreads.length === 0 ? (
             <Card className="p-6 text-center text-sm text-inkMuted">
               No threads match this filter.
@@ -436,6 +556,9 @@ export function ReviewDetailPage() {
               thread={thread}
               selected={selectedId === thread.id}
               onSelect={() => select(thread.id)}
+              selectable={bulkStateFor(thread.id).selectable}
+              checked={bulkStateFor(thread.id).checked}
+              onToggleCheck={bulkStateFor(thread.id).toggle}
             />
           ))}
           right={visibleThreads.map((thread, index) => (
