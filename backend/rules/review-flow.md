@@ -95,6 +95,14 @@ review is a `502`; there is no retry (the body-only retry disappeared with the r
   and **push back** (`resolved_no_reply`, plus `dropped` on an AI round 1). `publish`/`resolve` are
   aliases. Apply posts the accepted text and never rewrites it; only a thread without accepted text
   falls back to the summarise-and-collate pass.
+- **Bulk decisions reuse those rules, not a parallel copy.** `POST /reviews/{id}/rounds/bulk-decision`
+  loops `apply_service.decide_rounds`, which calls `decide_round` per round and collects a
+  `skipped: [{round_id, reason}]` list instead of failing the request — a published round, an
+  unknown id, or a round with nothing to post must not sink the other twenty. The one deliberate
+  difference is the wording: a bulk `accept` passes the round's existing draft (`final_summary`, else
+  the copilot's last message) in as the summary, so no model call runs per round; a single Accept
+  still re-summarises. Both endpoints therefore need the same status checks, and a new rule about
+  who may decide a round belongs in `decide_round`.
 
 ## The AI opinion can be argued with
 

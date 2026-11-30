@@ -312,6 +312,32 @@ class RoundDecisionResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class SkippedRound(BaseModel):
+    """One round a bulk decision left alone, with the reason the operator needs."""
+
+    round_id: int
+    reason: str
+
+
+class BulkRoundDecisionRequest(BaseModel):
+    """Decide many rounds in one call: `accept` publishes them on the next apply, `push_back` never.
+
+    The cap keeps a request inside the budget of both the server and the UI: a review with more
+    than 200 undecided rounds is not a case worth optimising for.
+    """
+
+    decision: Literal["accept", "push_back"]
+    round_ids: list[int] = Field(min_length=1, max_length=200)
+
+
+class BulkRoundDecisionResponse(BaseModel):
+    """`accepted` is what changed; `skipped` is why the rest did not — never an all-or-nothing 500."""
+
+    review: CodeReviewDetail
+    accepted: list[int] = Field(default_factory=list)
+    skipped: list[SkippedRound] = Field(default_factory=list)
+
+
 class LessonDraftResponse(BaseModel):
     """A model-drafted rule the reviewer can edit before applying — never applied as-is."""
 
