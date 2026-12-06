@@ -1,6 +1,7 @@
-import { Activity, ArrowLeft, CornerDownRight, ExternalLink, GitBranch, GitCommitHorizontal, Cpu } from "lucide-react";
+import { Activity, ArrowLeft, CornerDownRight, ExternalLink, GitBranch, GitCommitHorizontal, Cpu, Loader2, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 import { WatchToggle } from "@/components/WatchToggle";
 import { compactNumber, estimatedCost, formatDuration, relativeTime, shortSha } from "@/lib/utils";
 import type { CodeReviewDetail } from "@/types";
@@ -27,7 +28,14 @@ const statusLabel = (status: CodeReviewDetail["status"]) =>
           ? "In discussion"
           : "Draft";
 
-export function ReviewHeader({ review }: { review: CodeReviewDetail }) {
+export interface ReviewHeaderProps {
+  review: CodeReviewDetail;
+  /** Start a fresh review of the same pull request; the header stays presentational. */
+  onRerun?: () => void;
+  rerunning?: boolean;
+}
+
+export function ReviewHeader({ review, onRerun, rerunning = false }: ReviewHeaderProps) {
   return (
     <header className="space-y-3">
       <Link
@@ -64,7 +72,11 @@ export function ReviewHeader({ review }: { review: CodeReviewDetail }) {
               <Link
                 to={`/reviews/${review.parent_review_id}`}
                 className="inline-flex items-center gap-1 text-accent transition-colors hover:text-accentStrong"
-                title="This review covers only the commits added after that review."
+                title={
+                  review.trigger === "watch"
+                    ? "This review covers only the commits added after that review."
+                    : "This review repeats that one against the pull request's current head; that review is unchanged."
+                }
               >
                 <CornerDownRight className="h-3.5 w-3.5" />
                 Continues review #{review.parent_review_id}
@@ -119,6 +131,26 @@ export function ReviewHeader({ review }: { review: CodeReviewDetail }) {
       </div>
 
       <div className="flex flex-wrap items-start justify-end gap-2">
+        {onRerun ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onRerun}
+            disabled={rerunning || review.status === "running"}
+            title={
+              review.status === "running"
+                ? "This review is still running"
+                : "Review this pull request again as a new review"
+            }
+          >
+            {rerunning ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            Review again
+          </Button>
+        ) : null}
         <WatchToggle review={review} />
       </div>
     </header>

@@ -134,6 +134,17 @@ findings-only. `comparison.merge` buckets the two finding sets: same file, at mo
 apart, and either the same normalised key or the identical line — `both` is evidence, not a score.
 Apply on a comparison review is a `409`; accept and apply the primary.
 
+## A re-run is a new review that points back
+
+`POST /api/reviews/{id}/rerun` (phase 63) creates a **new** review from the source's `pr_url`,
+`model_used` and `skill_foundation`, with `parent_review_id` set and `trigger` left `NULL` — the same
+"the operator started this" meaning a hand-started review has. Never reset a row in place: its
+threads, rounds and `applied` state are the record of what was published. The new review fetches the
+PR itself, so it analyses the head at that moment and the skill library installed at that moment;
+`rerun_review()` owns the guards (source still `running` → `409`, comparison → `409`, another
+running review for the same PR → `409`, no recorded model → `422`), and re-running a re-run extends
+the chain rather than looping.
+
 ## Deterministic checks run before the model
 
 `checks_service` packs are data (id, rules) and off unless `settings.check_packs` lists them. Hits
