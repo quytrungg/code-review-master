@@ -47,6 +47,7 @@ __all__ = [
     "build_comments",
     "collate_comments",
     "decide_round",
+    "decide_rounds",
     "pending_round_count",
     "recompute_status",
     "revalidate_anchors",
@@ -352,6 +353,17 @@ PUSH_BACK = "push_back"
 _DECISION_ALIASES = {"publish": ACCEPT, "resolve": PUSH_BACK}
 
 
+def _locate_round(
+    review: CodeReview, round_id: int
+) -> tuple[ReviewThread | None, ThreadRound | None]:
+    """The thread and round for an id, or `(None, None)` when it is not this review's."""
+    for candidate in review.threads:
+        for round_row in candidate.rounds:
+            if round_row.id == round_id:
+                return candidate, round_row
+    return None, None
+
+
 async def decide_round(
     db: Session,
     review: CodeReview,
@@ -368,15 +380,7 @@ async def decide_round(
     if decision not in (ACCEPT, PUSH_BACK):
         raise PipelineError("Unknown decision; use 'accept' or 'push_back'.", 422)
 
-    thread: ReviewThread | None = None
-    item: ThreadRound | None = None
-    for candidate in review.threads:
-        for round_row in candidate.rounds:
-            if round_row.id == round_id:
-                thread, item = candidate, round_row
-                break
-        if item is not None:
-            break
+    thread, item = _locate_round(review, round_id)
     if thread is None or item is None:
         raise PipelineError("That round does not belong to this review.", 404)
     if item.status == RoundStatus.PUBLISHED:
@@ -415,6 +419,68 @@ async def decide_round(
     db.commit()
     db.refresh(review)
     return review, warnings
+
+
+async def decide_rounds(
+    db: Session, review: CodeReview, round_ids: list[int], decision: str
+) -> tuple[CodeReview, list[int], list[dict]]:
+    """Decide many rounds at once; one unusable round is skipped, not fatal.
+
+    Every state rule comes from `decide_round`, so the batch cannot drift from the single-round
+    endpoint. The one deliberate difference is the wording: an `accept` here passes the round's
+    existing draft in as `summary`, which makes `decide_round` store it verbatim instead of running
+    a model pass. Twenty-five model calls inside one request would be a minute of wall-clock time
+    for an action the operator asked to be instant, and the resulting text is what the summariser
+    falls back to anyway. A single Accept still re-summarises, and every accepted round stays
+    editable before Apply.
+    """
+    decision = _DECISION_ALIASES.get(decision, decision)
+    if decision not in (ACCEPT, PUSH_BACK):
+        raise PipelineError("Unknown decision; use 'accept' or 'push_back'.", 422)
+
+    accepted: list[int] = []
+    skipped: list[dict] = []
+    seen: set[int] = set()
+
+    for round_id in round_ids:
+        if round_id in seen:
+            continue
+        seen.add(round_id)
+
+        thread, item = _locate_round(review, round_id)
+        if thread is None or item is None:
+            skipped.append(
+                {"round_id": round_id, "reason": "That round does not belong to this review."}
+            )
+            continue
+        if item.status == RoundStatus.PUBLISHED:
+            skipped.append(
+                {
+                    "round_id": round_id,
+                    "reason": "This round is already on GitHub; a posted comment cannot be "
+                    "withdrawn.",
+                }
+            )
+            continue
+        if decision == ACCEPT:
+            draft = (item.final_summary or "").strip() or _last_assistant_text(
+                thread, item.round_number
+            ).strip()
+            if not draft:
+                skipped.append(
+                    {
+                        "round_id": round_id,
+                        "reason": "There is nothing to publish yet: ask the copilot for a reply "
+                        "or write one.",
+                    }
+                )
+                continue
+            await decide_round(db, review, round_id, ACCEPT, draft)
+        else:
+            await decide_round(db, review, round_id, PUSH_BACK)
+        accepted.append(round_id)
+
+    return review, accepted, skipped
 
 
 async def apply_review(

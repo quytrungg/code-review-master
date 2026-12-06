@@ -10,10 +10,17 @@ export interface CodeSnippetBoxProps {
   thread: ReviewThread;
   selected: boolean;
   onSelect: () => void;
+  /** Bulk selection: shown only when the finding has something that can be decided. */
+  selectable?: boolean;
+  checked?: boolean;
+  onToggleCheck?: () => void;
 }
 
 export const CodeSnippetBox = forwardRef<HTMLDivElement, CodeSnippetBoxProps>(
-  ({ index, thread, selected, onSelect }, ref) => {
+  (
+    { index, thread, selected, onSelect, selectable = false, checked = false, onToggleCheck },
+    ref,
+  ) => {
     const [copied, setCopied] = useState(false);
 
     async function copyPath() {
@@ -48,6 +55,18 @@ export const CodeSnippetBox = forwardRef<HTMLDivElement, CodeSnippetBoxProps>(
         aria-pressed={selected}
       >
         <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-surface/95 px-3 py-2 backdrop-blur">
+          {selectable ? (
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={() => onToggleCheck?.()}
+              onClick={(event) => event.stopPropagation()}
+              aria-label={`Select finding ${thread.ordinal || index + 1} for a bulk decision`}
+              title="Select this finding for a bulk decision"
+              className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-border bg-surface
+                accent-accent"
+            />
+          ) : null}
           <span className="grid h-5 w-5 place-items-center rounded bg-accent/15 text-[11px] font-semibold text-accent">
             {thread.ordinal || index + 1}
           </span>

@@ -36,7 +36,7 @@ Anchor and validate findings
         ▼
 Split-pane workspace: code ◄──► discussion
         │
-        ├── Accept, edit, or push back
+        ├── Accept, edit, or push back — one comment, or Select all and decide in bulk
         ├── Import and answer existing PR threads
         └── Re-check the AI verdict after discussion
         │

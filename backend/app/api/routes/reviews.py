@@ -22,6 +22,8 @@ from app.schemas.comparison import (
 from app.schemas.review import (
     ApplyRequest,
     ApplyResponse,
+    BulkRoundDecisionRequest,
+    BulkRoundDecisionResponse,
     CodeReviewDetail,
     CodeReviewSummary,
     CreateReviewAccepted,
@@ -34,6 +36,7 @@ from app.schemas.review import (
     ReviewNotifications,
     RoundDecisionRequest,
     RoundDecisionResponse,
+    SkippedRound,
     SyncResponse,
     VerdictPushbackRead,
     VerdictPushbackRequest,
@@ -51,7 +54,7 @@ from app.services import (
     vcs,
     watch_service,
 )
-from app.services.apply_service import apply_review, decide_round
+from app.services.apply_service import apply_review, decide_round, decide_rounds
 from app.services.discussion import discuss_threads, prepare_discussion, stream_discussion
 from app.services.llm_service import LLMError
 from app.services.progress import bus
@@ -315,6 +318,32 @@ async def decide_round_state(
     except PipelineError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return RoundDecisionResponse(review=_detail(db, review), warnings=warnings)
+
+
+@router.post("/{review_id}/rounds/bulk-decision", response_model=BulkRoundDecisionResponse)
+async def decide_rounds_state(
+    review_id: int,
+    payload: BulkRoundDecisionRequest,
+    user: CurrentUser,
+    db: Session = Depends(get_db),
+) -> BulkRoundDecisionResponse:
+    """Decide many rounds at once. Rounds that cannot be decided come back in `skipped`, not as 4xx.
+
+    The per-round rules (ownership, already published, nothing to post) are the single-round
+    endpoint's, so a caller can retry one id after reading why it was skipped.
+    """
+    review = _owned_review(db, user.id, review_id)
+    try:
+        review, accepted, skipped = await decide_rounds(
+            db, review, payload.round_ids, payload.decision
+        )
+    except PipelineError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return BulkRoundDecisionResponse(
+        review=_detail(db, review),
+        accepted=accepted,
+        skipped=[SkippedRound(**row) for row in skipped],
+    )
 
 
 @router.post("/{review_id}/verdict/pushback", response_model=VerdictPushbackResponse)

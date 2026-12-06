@@ -59,6 +59,29 @@ Plan: `docs/plans/phase_62_plan.md`. No migration: the source is environment con
 
 ---
 
+## Phase 61 — Bulk accept: decide every finding at once — 2026-11-26
+
+Plan: `docs/plans/phase_61_plan.md`. No migration: a decision already lives on `thread_rounds`.
+
+### Added
+
+- **Select all, then Accept selected.** The review workspace lists every finding with a checkbox and
+  a **Select all (N)** toggle; one click decides the whole selection instead of one round per click.
+  **Push back selected** withdraws the selection in the same request.
+- **`POST /api/reviews/{id}/rounds/bulk-decision`** — `{decision, round_ids}` returning
+  `{review, accepted, skipped}`. A round that is already on GitHub, does not belong to the review or
+  has nothing to post comes back in `skipped` with the reason, so one unusable id never fails the
+  batch.
+
+### Changed
+
+- Bulk accept keeps each comment's **drafted wording** instead of re-summarising: a single **Accept**
+  still spends one model pass to polish the text, while the batch stores the draft verbatim, so
+  twenty-five findings cost no model calls. Every accepted comment stays editable in its panel
+  before **Apply**, which still publishes them in one review.
+
+---
+
 ## Phase 60 — OpenCode Go is a plan, not a URL you have to remember — 2026-11-26
 
 Plan: `docs/plans/phase_60_plan.md`. No migration: `llm_keys.base_url` already carried the host.

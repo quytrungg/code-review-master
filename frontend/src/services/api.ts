@@ -30,6 +30,7 @@ import type {
   ReviewWatch,
   RoundDecision,
   RoundDecisionResponse,
+  BulkRoundDecisionResponse,
   SettingsUpdate,
   SimilarFindingsResponse,
   SkillSource,
@@ -288,6 +289,15 @@ export const api = {
     request<RoundDecisionResponse>(`/reviews/${reviewId}/rounds/${roundId}/decision`, {
       method: "POST",
       body: JSON.stringify({ decision, summary: summary ?? null }),
+    }),
+
+  decideRoundsBulk: (
+    reviewId: number,
+    payload: { decision: RoundDecision; round_ids: number[] },
+  ) =>
+    request<BulkRoundDecisionResponse>(`/reviews/${reviewId}/rounds/bulk-decision`, {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
 
   pushBackVerdict: (reviewId: number, argument: string) =>

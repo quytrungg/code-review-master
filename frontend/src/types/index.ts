@@ -546,6 +546,18 @@ export interface RoundDecisionResponse {
   warnings: string[];
 }
 
+/** A round a bulk decision left alone, with the reason to show the operator. */
+export interface SkippedRound {
+  round_id: number;
+  reason: string;
+}
+
+export interface BulkRoundDecisionResponse {
+  review: CodeReviewDetail;
+  accepted: number[];
+  skipped: SkippedRound[];
+}
+
 export interface CodeReviewDetail extends CodeReviewSummary {
   commit_id: string | null;
   error: string | null;
