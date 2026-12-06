@@ -12,6 +12,10 @@ __pycache__/
 
 # Uploaded skill foundations (user data, recreated on upload)
 code-review-foundations/
+# Skill-library backups written by Skills → Library source → Update library (phase 62). They are
+# recovery copies of a directory that is already tracked, not source.
+code-review.bak-*/
+code-review.new-*/
 
 # Environment
 .env
