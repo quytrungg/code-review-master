@@ -78,3 +78,18 @@ run by default), recorded in the phase plan — not a migration.
   filename prefix and `down_revision` pointing at the previous one. Hand-edit; never auto-generate a
   schema change without reviewing the produced DDL.
 - **Timestamps** come from `app.db.base.utcnow`; never call `datetime.now()` without a timezone.
+
+## Skill library writes
+
+- The default foundation at `SKILLS_DIR` is written by three things only: the upload endpoint, the
+  evolution apply, and `skill_source_service.update()`. All three call
+  `skills_service.require_writable()`; a serverless deployment refuses with `403` instead of writing
+  to `/tmp`.
+- **An update from the source never risks the working copy.** Clone, validate (`SKILL.md` present,
+  version parsed) and copy into a sibling directory first; only then move the live tree aside as
+  `SKILLS_DIR.bak-<timestamp>` and rename the new one in. A failure before that point leaves the
+  library byte-identical, and the response says so instead of raising.
+- **A refusal is a warning.** No `git`, no network, no permission on the source repository: return
+  `ok: false` with the reason and keep reviewing with the installed version — the same shape the
+  credential probes use, so the page can explain it.
+

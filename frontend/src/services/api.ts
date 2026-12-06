@@ -32,6 +32,9 @@ import type {
   RoundDecisionResponse,
   SettingsUpdate,
   SimilarFindingsResponse,
+  SkillSource,
+  SkillSourceCheck,
+  SkillSourceUpdate,
   SyncResponse,
   SkillEvolutionAnalysis,
   SkillEvolutionApplyResponse,
@@ -395,6 +398,14 @@ export const api = {
   listModels: () => request<ModelCatalog>("/models"),
 
   listSkills: () => request<SkillsResponse>("/skills"),
+
+  getSkillSource: () => request<SkillSource>("/skills/source"),
+
+  checkSkillSource: () =>
+    request<SkillSourceCheck>("/skills/source/check", { method: "POST" }),
+
+  updateSkillSource: () =>
+    request<SkillSourceUpdate>("/skills/source/update", { method: "POST" }),
 
   uploadSkillFile: (file: File) => {
     const body = new FormData();

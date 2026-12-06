@@ -4,6 +4,7 @@ import {
   BookOpen,
   Brain,
   CheckCircle2,
+  Download,
   FileText,
   FolderUp,
   Layers,
@@ -22,6 +23,8 @@ import { api, ApiError } from "@/services/api";
 import type {
   ModelOption,
   SkillEvolutionAnalysis,
+  SkillSource,
+  SkillSourceCheck,
   SkillsResponse,
 } from "@/types";
 
@@ -48,6 +51,13 @@ export function SkillsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
 
+  // Library source (phase 62): the newest skill can be pulled from a git repo, and a machine that
+  // cannot read it must keep reviewing with what it already has.
+  const [source, setSource] = useState<SkillSource | null>(null);
+  const [sourceCheck, setSourceCheck] = useState<SkillSourceCheck | null>(null);
+  const [sourceWarning, setSourceWarning] = useState<string | null>(null);
+  const [sourceBusy, setSourceBusy] = useState(false);
+
   // Skill evolution: the foundation and the model to run the meta-analysis with. The evidence is
   // the review history. The choices live in a modal opened from the page header.
   const [models, setModels] = useState<ModelOption[]>([]);
@@ -64,8 +74,13 @@ export function SkillsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [skills, catalog] = await Promise.all([api.listSkills(), api.listModels()]);
+      const [skills, catalog, sourceInfo] = await Promise.all([
+        api.listSkills(),
+        api.listModels(),
+        api.getSkillSource(),
+      ]);
       setData(skills);
+      setSource(sourceInfo);
       setModels(catalog.models);
       setModel((current) => current || catalog.preferred || catalog.models[0]?.id || "");
       setFoundation((current) => current || skills.default);
@@ -75,6 +90,45 @@ export function SkillsPage() {
       setLoading(false);
     }
   }, []);
+
+  /**
+   * Ask the source what it has. A source this machine cannot read answers `ok: false` with git's
+   * own words — that is a warning on the card, not a page failure, and nothing on disk moved.
+   */
+  async function checkSource() {
+    setSourceBusy(true);
+    setSourceWarning(null);
+    setError(null);
+    setNotice(null);
+    try {
+      setSourceCheck(await api.checkSkillSource());
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not check the library source");
+    } finally {
+      setSourceBusy(false);
+    }
+  }
+
+  async function updateSource() {
+    setSourceBusy(true);
+    setSourceWarning(null);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await api.updateSkillSource();
+      if (result.ok && result.updated) {
+        setSourceCheck(null);
+        setNotice(`${result.detail}${result.backup ? ` Backup kept at ${result.backup}.` : ""}`);
+        await load();
+      } else {
+        setSourceWarning(`${result.detail} ${result.warnings.join(" ")}`.trim());
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not update the library");
+    } finally {
+      setSourceBusy(false);
+    }
+  }
 
   useEffect(() => {
     void load();
@@ -209,6 +263,92 @@ export function SkillsPage() {
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> {notice}
         </div>
       ) : null}
+
+      <Card>
+        <CardHeader
+          icon={<Download className="h-4 w-4" />}
+          title="Library source"
+          description="Pull the newest code-review skill from a git repository instead of redeploying."
+          action={
+            source ? (
+              <Badge tone={source.configured ? "accent" : "neutral"}>
+                v{source.installed_version ?? "unversioned"}
+              </Badge>
+            ) : null
+          }
+        />
+        <CardBody>
+          {!source ? (
+            <p className="text-xs text-inkMuted">Loading the source configuration…</p>
+          ) : !source.configured ? (
+            <p className="text-xs text-inkMuted">
+              No source configured. Set <code>SKILLS_SOURCE_URL</code> — plus{" "}
+              <code>SKILLS_SOURCE_REF</code> / <code>SKILLS_SOURCE_PATH</code> if the skill is not at{" "}
+              <code>main:skills/code-review</code> — and restart the API.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-inkMuted">
+                <Badge tone="neutral">{source.ref}</Badge>
+                <span className="font-mono text-[11px]">{source.url}</span>
+                <span>· {source.path}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void checkSource()}
+                  disabled={sourceBusy}
+                >
+                  {sourceBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  Check for updates
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => void updateSource()}
+                  disabled={sourceBusy || !source.writable || !sourceCheck?.update_available}
+                  title={
+                    source.writable
+                      ? "Replace the installed library with the source's copy"
+                      : "Skill files are read-only on this deployment"
+                  }
+                >
+                  <Download className="h-3.5 w-3.5" /> Update library
+                </Button>
+                <span className="text-xs text-inkMuted">
+                  {sourceCheck
+                    ? sourceCheck.detail
+                    : `${source.file_count} file(s) installed${source.git_available ? "" : " · git not found"}`}
+                </span>
+              </div>
+              {!source.writable ? (
+                <p className="flex items-start gap-1.5 text-xs text-inkMuted">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  Read-only on this deployment: the source can be checked, never applied.
+                </p>
+              ) : null}
+              {sourceCheck && !sourceCheck.ok ? (
+                <p className="flex items-start gap-1.5 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {sourceCheck.detail} {sourceCheck.warnings.join(" ")}
+                  </span>
+                </p>
+              ) : null}
+              {sourceWarning ? (
+                <p className="flex items-start gap-1.5 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{sourceWarning}</span>
+                </p>
+              ) : null}
+            </div>
+          )}
+        </CardBody>
+      </Card>
 
       <Card>
         <CardHeader

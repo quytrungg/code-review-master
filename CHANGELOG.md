@@ -11,6 +11,32 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 62 — Update the review-skill library from its source — 2026-12-04
+
+Plan: `docs/plans/phase_62_plan.md`. No migration: the source is environment configuration.
+
+### Added
+
+- **Skills → Library source.** The default review-skill library can be pulled from a git repository
+  instead of a redeploy: the card shows the configured URL/ref, the installed version and whether it
+  may write, with **Check for updates** (a comparison only) and **Update library**.
+- **`GET /api/skills/source`**, **`POST /api/skills/source/check`**,
+  **`POST /api/skills/source/update`** — the last replaces `SKILLS_DIR` atomically and keeps the
+  previous tree as `code-review.bak-<timestamp>`.
+- Settings `SKILLS_SOURCE_URL` (empty disables), `SKILLS_SOURCE_REF` (`main`),
+  `SKILLS_SOURCE_PATH` (`skills/code-review`), `SKILLS_SOURCE_TIMEOUT_S` (`60`).
+
+### Changed
+
+- **A machine that cannot read the source keeps reviewing.** No permission, no network, no `git`, a
+  source without `SKILL.md`, or an unparsable version each return `ok: false` with git's own words
+  and a warning — the installed library is left byte-identical, because the clone, the validation
+  and the swap all happen before anything touches the live directory.
+- Read-only deployments (`SERVERLESS=true`) can check but never update: the endpoint answers `403`
+  with the same reason the upload guard uses.
+
+---
+
 ## Phase 60 — OpenCode Go is a plan, not a URL you have to remember — 2026-11-26
 
 Plan: `docs/plans/phase_60_plan.md`. No migration: `llm_keys.base_url` already carried the host.

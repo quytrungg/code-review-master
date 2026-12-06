@@ -21,7 +21,13 @@ from app.schemas.skills import (
     SessionSourceRead,
     SkillsResponse,
 )
-from app.services import agent_sessions_service, skill_analyzer_service, skills_service
+from app.schemas.skill_source import SkillSourceCheck, SkillSourceRead, SkillSourceUpdate
+from app.services import (
+    agent_sessions_service,
+    skill_analyzer_service,
+    skill_source_service,
+    skills_service,
+)
 from app.services.skill_analyzer_service import EvolutionError
 from app.services.skills_service import SkillError
 
@@ -60,6 +66,31 @@ def list_skills() -> SkillsResponse:
             for source in agent_sessions_service.available_sources()
         ],
     )
+
+
+@router.get("/source", response_model=SkillSourceRead)
+def get_skill_source() -> SkillSourceRead:
+    """What the library source is, and which version is installed — no network call."""
+    return skill_source_service.status()
+
+
+@router.post("/source/check", response_model=SkillSourceCheck)
+def check_skill_source() -> SkillSourceCheck:
+    """Compare the installed library with its source. Never writes to the library.
+
+    An unreadable source (no permission, no network, no `git`) is `ok: false` with the reason and a
+    warning that nothing changed — the page has to be able to say that instead of erroring.
+    """
+    return skill_source_service.check()
+
+
+@router.post("/source/update", response_model=SkillSourceUpdate)
+def update_skill_source() -> SkillSourceUpdate:
+    """Replace the installed library with the source's copy, keeping a backup of the old tree."""
+    try:
+        return skill_source_service.update()
+    except SkillError as exc:
+        _raise(exc)
 
 
 @router.post("/files", response_model=SkillFileUploadResponse, status_code=201)

@@ -286,8 +286,9 @@ docker run --rm -p 8000:8000 -v code-review-data:/data \
 - `/data` holds everything writable: the SQLite database, the uploaded Skill Foundations, and the
   default skill library at `/data/code-review`. On first start `docker-entrypoint.sh` copies the
   bundled `code-review/` from the image into that volume, so a single-file upload or a hand edit
-  survives a restart. An existing volume is never overwritten by an upgrade — copy new rules in, or
-  remove the volume to re-seed it.
+  survives a restart. An existing volume is never overwritten by an upgrade — to refresh it from the
+  source repository, set `SKILLS_SOURCE_URL` and use **Skills → Library source → Update library**
+  (phase 62), which replaces the tree and keeps the previous one as `code-review.bak-<timestamp>`.
 - Progress events are rows in the database (`review_events`), so a second uvicorn worker no longer
   splits the SSE stream. One worker is still the simplest deployment.
 - `FRONTEND_DIR` is what makes FastAPI serve the built SPA (`/app/frontend/dist` in the image). It
