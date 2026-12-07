@@ -6,8 +6,10 @@ import { Card } from "@/components/ui/Card";
 import { CodeSnippetBox } from "@/components/CodeSnippetBox";
 import { CommentBox } from "@/components/CommentBox";
 import { ComparisonPanel } from "@/components/ComparisonPanel";
+import { DeclineAuditCard } from "@/components/DeclineAuditCard";
 import { IngestProgress } from "@/components/IngestProgress";
 import { PushBackLessonModal } from "@/components/PushBackLessonModal";
+import { RerunModal } from "@/components/RerunModal";
 import { VerdictPushBackModal } from "@/components/VerdictPushBackModal";
 import { ReviewHeader } from "@/components/ReviewHeader";
 import { SeenBefore } from "@/components/SeenBefore";
@@ -26,7 +28,9 @@ export function ReviewDetailPage() {
   const reviewId = Number(id);
 
   const [review, setReview] = useState<CodeReviewDetail | null>(null);
-  const [rerunning, setRerunning] = useState(false);
+  /** Phase 66: the dialog chooses the model and whether the old declines are re-checked. */
+  const [rerunOpen, setRerunOpen] = useState(false);
+
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -125,24 +129,6 @@ export function ReviewDetailPage() {
   // discussion card does the mirror image through its `selected` effect in CommentBox.
   function scrollToCode(threadId: number) {
     codeRefs.current[threadId]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }
-
-  /** Start a fresh review of the same PR and follow it: the source review stays as it is. */
-  async function rerunReview() {
-    if (!review) return;
-    setRerunning(true);
-    setActionError(null);
-    setNotice(null);
-    try {
-      const created = await api.rerunReview(review.id);
-      navigate(`/reviews/${created.id}`);
-    } catch (error) {
-      setActionError(
-        error instanceof ApiError ? error.message : "Could not start the review again",
-      );
-    } finally {
-      setRerunning(false);
-    }
   }
 
   function select(threadId: number) {
@@ -458,8 +444,8 @@ export function ReviewDetailPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <ReviewHeader
           review={review}
-          onRerun={() => void rerunReview()}
-          rerunning={rerunning}
+          onRerun={() => setRerunOpen(true)}
+          rerunning={false}
         />
         <div className="flex items-center gap-1.5">
           <Button
@@ -486,6 +472,8 @@ export function ReviewDetailPage() {
         error={review.error}
         notes={[review.notes, ...applyWarnings].filter(Boolean).join("\n")}
       />
+
+      {review.decline_audit?.length ? <DeclineAuditCard rows={review.decline_audit} /> : null}
 
       <ComparisonPanel review={review} />
 
@@ -667,6 +655,14 @@ export function ReviewDetailPage() {
                 : "The AI opinion was re-evaluated.",
             );
           }}
+        />
+      ) : null}
+
+      {rerunOpen && review ? (
+        <RerunModal
+          review={review}
+          onClose={() => setRerunOpen(false)}
+          onStarted={(reviewId) => navigate(`/reviews/${reviewId}`)}
         />
       ) : null}
 

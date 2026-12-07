@@ -6,7 +6,7 @@ import pytest
 
 from app.services import github_service, llm_service
 from app.services.github_service import GitHubError
-from tests.fixtures import accept_findings, as_result, provision
+from tests.fixtures import accept_findings, as_result, provision, published_body
 from tests.test_review_pipeline import FINDINGS, configure
 
 PR_URL = "https://github.com/octo/example/pull/123"
@@ -66,7 +66,10 @@ def test_apply_posts_the_review_payload_and_marks_applied(client, monkeypatch):
     assert first_comment["path"] == "src/services/auth.py"
     assert first_comment["line"] == 11
     assert first_comment["side"] == "RIGHT"
-    assert first_comment["body"] == "**High** — bounded query, verified."
+    assert published_body(first_comment["body"]) == "**High** — bounded query, verified."
+    # Phase 67: the body is published with the turn it came from, once.
+    assert first_comment["body"].count("<!-- cr-turn:") == 1
+    assert "_Review turn 1_" in first_comment["body"]
 
     assert body["comments_posted"] == 2
     assert body["dropped"] == []
@@ -220,7 +223,9 @@ def test_approve_with_a_queued_reply_posts_no_review(client, monkeypatch):
     response = client.post(f"/api/reviews/{review['id']}/apply", json={"event": "APPROVE"})
     assert response.status_code == 200, response.text
     assert review_calls == []
-    assert replies == [(501, "Fixed in 9f1c.")]
+    assert [(comment_id, published_body(body)) for comment_id, body in replies] == [
+        (501, "Fixed in 9f1c.")
+    ]
     assert response.json()["comments_posted"] == 0
     assert response.json()["replies_posted"] == 1
 
@@ -264,7 +269,10 @@ def test_accepted_text_is_exported_not_the_transcript(client, monkeypatch):
     response = client.post(f"/api/reviews/{review['id']}/apply", json={"event": "COMMENT"})
     assert response.status_code == 200
 
-    exported = {comment["line"]: comment["body"] for comment in calls[0]["payload"]["comments"]}
+    exported = {
+        comment["line"]: published_body(comment["body"])
+        for comment in calls[0]["payload"]["comments"]
+    }
     assert exported[11] == "**High** — replaced with an allowlist after discussion (8a1c)."
     assert "AI Review Conclusion" not in exported[11]
 

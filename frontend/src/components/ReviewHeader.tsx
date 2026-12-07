@@ -117,6 +117,11 @@ export function ReviewHeader({ review, onRerun, rerunning = false }: ReviewHeade
             </Badge>
           ) : null}
           {review.trigger === "watch" ? <Badge tone="neutral">Delta review</Badge> : null}
+          <Badge tone="neutral">
+            <span title="Which review pass produced these findings — every comment it publishes carries the same turn.">
+              Turn {review.turn_number}
+            </span>
+          </Badge>
           {review.verdict ? <Badge tone="neutral">{review.verdict}</Badge> : null}
           {review.github_review_url ? (
             <a href={review.github_review_url} target="_blank" rel="noreferrer">

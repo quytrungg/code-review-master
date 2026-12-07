@@ -418,6 +418,8 @@ export interface CodeReviewSummary {
   parent_review_id: number | null;
   /** `watch` for a review a watch started; `null` when the operator started it. */
   trigger: string | null;
+  /** Phase 67: which pass produced this review — 1 for a root review, parent + 1 for a delta/re-run. */
+  turn_number: number;
   /** A finished review nobody has opened yet: the row shows a dot and the navbar counts it. */
   has_unread: boolean;
   /** Present on detail responses; `null` in the list. */
@@ -558,10 +560,29 @@ export interface BulkRoundDecisionResponse {
   skipped: SkippedRound[];
 }
 
+/** One finding the previous review declined, and what the re-run made of that decline (phase 66). */
+export interface DeclineAuditRow {
+  thread_id: number;
+  file_path: string;
+  line_number: number;
+  finding: string;
+  decline_evidence?: string;
+  /** Phase 67: the turn of the review that raised the finding under audit. */
+  source_turn?: number;
+  outcome: "correct" | "reopen" | "unclear";
+  reason: string;
+}
+
 export interface CodeReviewDetail extends CodeReviewSummary {
   commit_id: string | null;
   /** Phase 64: false when the review was asked to name problems without prescribing fixes. */
   include_fix?: boolean;
+  /** Phase 65: the skill sets layered over `skill_foundation` when this review's prompt was built. */
+  skill_overlays?: string[];
+  /** Phase 66: this review was asked to re-check the declines of the review it repeats. */
+  audit_declines?: boolean;
+  /** The audit rows, or null when no audit ran (never an empty list masquerading as "clean"). */
+  decline_audit?: DeclineAuditRow[] | null;
   error: string | null;
   notes: string | null;
   suggested_verdict: ReviewVerdict | null;

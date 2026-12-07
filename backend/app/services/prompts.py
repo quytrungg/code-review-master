@@ -307,6 +307,45 @@ def _verdict_excerpt(text: str) -> str:
     return body or "(empty)"
 
 
+DECLINE_AUDIT_CONTRACT = """
+# Task
+
+These findings were raised by an earlier review of this same pull request and then **declined**: not
+published, dropped, or pushed back and closed without a reply. The code may have changed since. For
+each one, decide whether the decline was right.
+
+Return ONLY this JSON object:
+
+{"assessments": [{"thread_id": 12, "outcome": "correct" | "reopen" | "unclear",
+                  "reason": "one sentence, at most 30 words"}]}
+
+Rules:
+- `correct` — the decline stands: the finding was wrong, already handled, out of scope, or the author's
+  argument is right. Say which.
+- `reopen` — the problem is still real against the current code and the decline was a mistake. Name
+  what still needs fixing, in the same sentence as the reason.
+- `unclear` — the evidence does not settle it, or the relevant code is not in this diff. This is
+  honest, not a hedge: use it rather than guessing.
+- Judge the finding against the code, not against how firmly it was argued. A confident reply that
+  does not address the mechanism does not make a decline `correct`.
+- A finding with no decline evidence at all (no reply, no reason recorded) defaults to `unclear`.
+- One assessment per thread id, in the order given. No markdown, no line breaks inside `reason`.
+""".strip()
+
+
+def build_decline_audit_prompt(entries) -> str:
+    """The declines of the review being repeated, with whatever evidence was recorded (phase 66)."""
+    parts = [f"# Declined findings — {len(entries)} to re-check", ""]
+    for entry in entries:
+        parts.append(f"## thread {entry['thread_id']} — `{entry['file_path']}:{entry['line_number']}`")
+        parts.append(f"Original finding: {_verdict_excerpt(entry['finding'])}")
+        evidence = entry.get("decline_evidence") or "(nothing recorded)"
+        parts.append(f"How it was declined: {_verdict_excerpt(evidence)}")
+        parts.append("")
+    parts.append(DECLINE_AUDIT_CONTRACT)
+    return "\n".join(parts)
+
+
 def _review_state_block(threads) -> str:
     """Every thread's original finding and latest conclusion — the state both verdict passes read."""
     parts = [f"# Review state — {len(threads)} thread(s)", ""]

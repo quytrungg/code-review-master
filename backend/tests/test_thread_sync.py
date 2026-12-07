@@ -7,7 +7,7 @@ import json
 from app.services import github_service, llm_service
 from app.services.apply_service import pending_round_count
 from app.services.thread_sync import group_comments
-from tests.fixtures import MR_URL, accept_findings, as_result, provision
+from tests.fixtures import MR_URL, accept_findings, as_result, provision, published_body
 from tests.test_review_pipeline import FINDINGS, configure
 
 PR_URL = "https://github.com/octo/example/pull/123"
@@ -329,9 +329,10 @@ def test_accept_summarises_the_round_before_it_is_posted(client, monkeypatch):
     reply_calls = stub_reply(monkeypatch)
     applied = client.post(f"/api/reviews/{review['id']}/apply", json={"event": "COMMENT"})
     assert applied.status_code == 200, applied.text
-    assert reply_calls == [
-        {"comment_id": 101, "body": "**Fixed** — the query is capped at 50."}
-    ]
+    assert [
+        {"comment_id": item["comment_id"], "body": published_body(item["body"])}
+        for item in reply_calls
+    ] == [{"comment_id": 101, "body": "**Fixed** — the query is capped at 50."}]
 
 
 def test_accept_stores_the_reviewers_text_without_calling_the_model(client, monkeypatch):
@@ -414,7 +415,9 @@ def test_apply_does_not_resummarise_an_accepted_finding(client, monkeypatch):
 
     applied = client.post(f"/api/reviews/{review['id']}/apply", json={"event": "COMMENT"})
     assert applied.status_code == 200, applied.text
-    bodies = {comment["line"]: comment["body"] for comment in review_calls[0]["comments"]}
+    bodies = {
+        comment["line"]: published_body(comment["body"]) for comment in review_calls[0]["comments"]
+    }
     assert bodies == {11: "**High** — accepted wording.", 12: "**Medium** — second accepted."}
 
 
@@ -502,9 +505,10 @@ def test_delta_apply_posts_the_review_then_only_the_new_reply(client, monkeypatc
     assert body["comments_posted"] == 0
     assert body["replies_posted"] == 1
     assert len(review_calls) == 1  # no duplicate review
-    assert reply_calls == [
-        {"comment_id": 101, "body": "Good catch — the limit is 50 now."}
-    ]
+    assert [
+        {"comment_id": item["comment_id"], "body": published_body(item["body"])}
+        for item in reply_calls
+    ] == [{"comment_id": 101, "body": "Good catch — the limit is 50 now."}]
 
     thread = thread_by_origin(body["review"], "GITHUB_EXISTING")[0]
     assert thread["thread_status"] == "applied"
@@ -550,7 +554,10 @@ def test_discussing_a_published_round_opens_a_draft_round(client, monkeypatch):
     applied = client.post(f"/api/reviews/{review['id']}/apply", json={"event": "COMMENT"})
     assert applied.status_code == 200, applied.text
     assert applied.json()["replies_posted"] == 1
-    assert reply_calls == [{"comment_id": 101, "body": "The cap is enforced in the controller."}]
+    assert [
+        {"comment_id": item["comment_id"], "body": published_body(item["body"])}
+        for item in reply_calls
+    ] == [{"comment_id": 101, "body": "The cap is enforced in the controller."}]
 
 
 def test_resolved_round_is_skipped_and_leaves_nothing_pending(client, monkeypatch):

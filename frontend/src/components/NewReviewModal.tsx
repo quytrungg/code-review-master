@@ -30,6 +30,8 @@ export function NewReviewModal({ onClose }: { onClose: () => void }) {
   const [defaultFoundation, setDefaultFoundation] = useState("code-review");
   // Phase 64: a review can name the problem without prescribing a fix.
   const [includeFix, setIncludeFix] = useState(true);
+  // Phase 65: small rule folders layered over the chosen foundation.
+  const [overlays, setOverlays] = useState<string[]>([]);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [starting, setStarting] = useState(false);
@@ -61,7 +63,7 @@ export function NewReviewModal({ onClose }: { onClose: () => void }) {
     setStarting(true);
     setError(null);
     try {
-      const review = await api.createReview(prUrl.trim(), model, foundation, includeFix);
+      const review = await api.createReview(prUrl.trim(), model, foundation, includeFix, overlays);
       navigate(`/reviews/${review.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to start the review");
@@ -71,6 +73,8 @@ export function NewReviewModal({ onClose }: { onClose: () => void }) {
 
   const selected = models.find((option) => option.id === model);
   const selectedFoundation = foundations.find((item) => item.id === foundation);
+  // A set cannot be layered over itself: the base is chosen above, so it is not offered here.
+  const availableSets = foundations.filter((item) => item.id !== foundation);
   const canStart = Boolean(prUrl.trim() && model && selected?.available && foundation) && !starting;
 
   return (
@@ -140,7 +144,12 @@ export function NewReviewModal({ onClose }: { onClose: () => void }) {
           <Select
             id="foundation"
             value={foundation}
-            onChange={(event) => setFoundation(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value;
+              setFoundation(next);
+              // The base moved: a set can no longer be layered over the one it just became.
+              setOverlays((current) => current.filter((id) => id !== next));
+            }}
             disabled={starting || foundations.length === 0}
           >
             {foundations.map((item) => (
@@ -151,6 +160,39 @@ export function NewReviewModal({ onClose }: { onClose: () => void }) {
             ))}
           </Select>
         </div>
+
+        {availableSets.length > 0 ? (
+          <div className="space-y-1.5">
+            <Label>Additional skill sets</Label>
+            <p className="text-[11px] text-inkMuted">
+              Layered over the foundation and merged when the prompt is built: a set replaces a base
+              file with the same path and adds the rest, so a few local rules need no copy of the
+              library.
+            </p>
+            <div className="space-y-1 rounded-lg border border-border bg-canvas/40 px-3 py-2">
+              {availableSets.map((item) => (
+                <label key={item.id} className="flex cursor-pointer items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={overlays.includes(item.id)}
+                    onChange={(event) =>
+                      setOverlays((current) =>
+                        event.target.checked
+                          ? [...current, item.id]
+                          : current.filter((id) => id !== item.id),
+                      )
+                    }
+                    disabled={starting}
+                    className="mt-0.5 h-3.5 w-3.5 cursor-pointer accent-accent"
+                  />
+                  <span className="text-[11px] text-ink">
+                    {item.id} · {item.file_count} file(s)
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-canvas/40 px-3 py-2">
           <input

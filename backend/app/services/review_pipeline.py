@@ -35,6 +35,7 @@ from app.models.review import (
 from app.schemas.review import RawFinding
 from app.services import (
     checks_service,
+    decline_audit_service,
     finding_search,
     github_inbox_service,
     keys_service,
@@ -236,6 +237,8 @@ def create_running_review(
     trigger: str | None = None,
     policy_id: int | None = None,
     include_fix: bool = True,
+    skill_overlays: list[str] | None = None,
+    audit_declines: bool = False,
 ) -> CodeReview:
     """Validate the request and persist a `running` review row; no network calls.
 
@@ -273,12 +276,29 @@ def create_running_review(
     except SkillError as exc:
         raise PipelineError(exc.detail, exc.status_code) from exc
 
+    try:
+        # Resolved now, not at prompt time: an unknown set is a 422 on the request that asked for it,
+        # instead of a review that quietly runs without the rules it was told to use.
+        skills_service.overlay_paths(skill_overlays)
+    except SkillError as exc:
+        raise PipelineError(exc.detail, exc.status_code) from exc
+
+    # Phase 67: this review's turn in the chain — a delta or a re-run continues its parent's count.
+    turn_number = 1
+    if parent_review_id is not None:
+        parent = db.get(CodeReview, parent_review_id)
+        if parent is not None:
+            turn_number = int(getattr(parent, "turn_number", 1) or 1) + 1
+
     review = CodeReview(
         user_id=user_id,
         pr_url=pr_url.strip(),
         vcs=ref.vcs,
         model_used=model.id,
         skill_foundation=foundation.id,
+        skill_overlays=skills_service.dump_overlays(skill_overlays),
+        audit_declines=audit_declines,
+        turn_number=turn_number,
         status=ReviewStatus.RUNNING,
         commit_id=commit_id,
         watch_id=watch_id,
@@ -302,7 +322,14 @@ def create_running_review(
     return review
 
 
-def rerun_review(db: Session, user_id: int, source: CodeReview) -> CodeReview:
+def rerun_review(
+    db: Session,
+    user_id: int,
+    source: CodeReview,
+    *,
+    model: str | None = None,
+    audit_declines: bool = True,
+) -> CodeReview:
     """Start a fresh review of the same pull request, linked back to `source`.
 
     A re-run is a **new row**, never an in-place reset: the source's threads, discussions and
@@ -342,9 +369,15 @@ def rerun_review(db: Session, user_id: int, source: CodeReview) -> CodeReview:
         db,
         user_id,
         source.pr_url,
-        source.model_used,
+        # Phase 66: the operator picks what to spend — defaulting to what the source spent.
+        (model or source.model_used or ""),
         source.skill_foundation,
         parent_review_id=source.id,
+        include_fix=bool(getattr(source, "include_fix", True)),
+        # A re-run of a review that used sets keeps them; the docstring's "analyse with what is
+        # installed now" applies to the base library, not to a deliberate rule combination.
+        skill_overlays=skills_service.parse_overlays(getattr(source, "skill_overlays", None)),
+        audit_declines=audit_declines,
     )
 
 
@@ -573,7 +606,9 @@ async def execute(
         warnings.append(
             f"Foundation '{review.skill_foundation}' is gone; fell back to {foundation.id}."
         )
-    bundle = skill_loader.load_bundle(language_hints(files), root=foundation.path)
+    bundle = skill_loader.load_bundle(
+        language_hints(files), root=foundation.path, overlays=skills_service.overlays_for(review)
+    )
     if not bundle.included:
         warnings.append("No local skill files were found; the model used general review standards.")
     elif bundle.skipped:
@@ -810,6 +845,26 @@ async def execute(
         # Undecided until the reviewer accepts it: apply ignores a drafting round.
         thread.rounds.append(ThreadRound(round_number=1, status=RoundStatus.DRAFTING))
         db.add(thread)
+
+    # Phase 66: a re-run can ask whether the declines of the review it repeats were right. This runs
+    # after anchoring, so it judges the parent's findings against the same diff this review just read.
+    if getattr(review, "audit_declines", False) and review.parent_review_id:
+        bus.publish(
+            review.id,
+            "audit",
+            "Re-checking declined findings",
+            detail=f"against {len(files)} changed file(s)",
+            progress=94,
+        )
+        review.decline_audit = await decline_audit_service.audit(db, review, files=files)
+        if review.decline_audit:
+            bus.publish(
+                review.id,
+                "audit",
+                "Decline audit ready",
+                detail="see the card on the review",
+                progress=95,
+            )
 
     review.notes = "\n".join(warnings) if warnings else None
     review.status = ReviewStatus.DRAFT

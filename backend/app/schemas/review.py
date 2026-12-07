@@ -1,11 +1,45 @@
 from __future__ import annotations
 
+import json
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.common import iso_utc
 from app.schemas.watch import ReviewWatchRead
+
+
+def _overlays(row) -> list[str]:
+    """The skill sets stored on a review row (phase 65); junk in the column means "base only"."""
+    raw = getattr(row, "skill_overlays", None)
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return []
+    return [item for item in parsed if isinstance(item, str)] if isinstance(parsed, list) else []
+
+
+def _audit_rows(row) -> list[dict] | None:
+    """The stored decline audit (phase 66). Unreadable JSON is "no audit", never a crash."""
+    raw = getattr(row, "decline_audit", None)
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(parsed, list):
+        return None
+    return [item for item in parsed if isinstance(item, dict)]
+
+
+class RerunReviewRequest(BaseModel):
+    """What a re-run may change: the model to spend, and whether to audit the old declines."""
+
+    model: str | None = None
+    audit_declines: bool = True
 
 
 class CreateReviewRequest(BaseModel):
@@ -16,6 +50,8 @@ class CreateReviewRequest(BaseModel):
     # Phase 64: ask the model to name the problem without prescribing a fix. Default keeps the
     # behaviour every existing review had.
     include_fix: bool = True
+    # Phase 65: skill sets layered over `skill_foundation`, merged at prompt time.
+    skill_overlays: list[str] = Field(default_factory=list)
 
 
 class CreateReviewAccepted(BaseModel):
@@ -168,6 +204,8 @@ class CodeReviewSummary(BaseModel):
     # Set on a delta review: the review it continues, and what started it (`watch`).
     parent_review_id: int | None = None
     trigger: str | None = None
+    # Phase 67: which pass produced this review — 1 for a root review, parent + 1 for a delta/re-run.
+    turn_number: int = 1
     # A finished review the operator has not opened: the list shows a dot, the navbar counts it.
     has_unread: bool = False
     # Filled on detail responses (`routes/reviews.py::_detail`); the list stays a single query.
@@ -191,6 +229,7 @@ class CodeReviewSummary(BaseModel):
             thread_count=len(row.threads),
             parent_review_id=getattr(row, "parent_review_id", None),
             trigger=getattr(row, "trigger", None),
+            turn_number=int(getattr(row, "turn_number", 1) or 1),
             has_unread=bool(getattr(row, "has_unread", False)),
             created_at=iso_utc(row.created_at),
             updated_at=iso_utc(row.updated_at),
@@ -212,6 +251,12 @@ class CodeReviewDetail(CodeReviewSummary):
     suggested_verdict_note: str | None = None
     # Does this review propose fixes, or only name the problem? (phase 64)
     include_fix: bool = True
+    # Skill sets layered over the foundation (phase 65); empty means the base alone.
+    skill_overlays: list[str] = Field(default_factory=list)
+    # Phase 66: re-check the findings the previous review declined.
+    audit_declines: bool = False
+    # The audit rows (outcome + reason), or null when no audit ran.
+    decline_audit: list[dict] | None = None
     github_review_url: str | None = None
     # True once this review approved the pull request; the apply button reads it to avoid a duplicate.
     approval_published: bool = False
@@ -232,6 +277,9 @@ class CodeReviewDetail(CodeReviewSummary):
             confidence_percentage=row.confidence_percentage,
             suggested_verdict_note=getattr(row, "suggested_verdict_note", None),
             include_fix=bool(getattr(row, "include_fix", True)),
+            skill_overlays=_overlays(row),
+            audit_declines=bool(getattr(row, "audit_declines", False)),
+            decline_audit=_audit_rows(row),
             github_review_url=row.github_review_url,
             approval_published=bool(getattr(row, "approval_published", False)),
             threads=[

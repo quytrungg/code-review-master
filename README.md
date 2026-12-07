@@ -46,7 +46,7 @@ Publish one review + accepted inline comments
 
 A typical session looks like this:
 
-1. Paste a PR or MR URL and choose a model and skill foundation.
+1. Paste a PR or MR URL and choose a model, a skill foundation, and — optionally — any number of **skill sets** layered over it.
 2. Watch ingest progress while the app fetches the diff, loads review rules, and generates findings.
 3. Inspect each finding beside its anchored code hunk.
 4. Discuss uncertain findings, sync incoming PR comments, and accept or reject each conclusion.
@@ -56,6 +56,16 @@ A typical session looks like this:
 6. Optionally watch the PR so later pushes receive a linked delta review. Watches are polled every
    ten minutes (or by the serverless cron); **Check now** beside the watch button runs that check
    straight away, and works on a paused watch too.
+
+**Review again** opens a dialog: pick the model the new review should spend, and leave **Re-check
+declined findings** on to have it judge the previous review's conceded findings — `correct`,
+`reopen` or `unclear`, each with a reason, on a card at the top of the new review. Accepted findings
+and files that left the diff are skipped, and nothing is re-filed or published.
+
+Every review is a **turn** in its PR's chain (1 for the first, +1 for each delta or re-run), shown as a
+`Turn N` badge in the header. Comments it publishes carry that turn in a footer and a hidden
+`<!-- cr-turn:N review:ID -->` marker, so a comment on GitHub can always be traced back to the pass
+that wrote it.
 
 Review ingest has its own output budget (`LLM_REVIEW_MAX_TOKENS`, default `8192`) and disables reasoning on the OpenCode relay, so a reasoning model spends the call writing findings instead of deliberation.
 
