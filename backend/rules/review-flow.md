@@ -213,6 +213,23 @@ that retries cannot stack markers. A **visible** footer was phase 67's mistake: 
 bookkeeping, which is why the turn now appears only in the app (`Turn N` in the header, `turn N` on a
 published round).
 
+## A prior turn's comment is its own kind, and its decline is auditable
+
+Import files a PR comment as `GITHUB_EXISTING` — except a comment this tool published, which carries
+the hidden `cr-turn` marker (phase 69). Phase 71 reads it back: `origin = PRIOR_REVIEW` with
+`source_review_id`/`source_turn`, and the marker is stripped from the stored body. The workspace has a
+**Previous review** tab for those; they are **not** part of AI Findings, because they are not this
+review's work. Rows imported before the change are fixed by
+`scripts/backfill_prior_threads.py --dry-run|--`.
+
+The decline audit reads two records, not one:
+
+- the parent review's own state — dropped, closed with no reply, resolved after an inbound reply;
+- the replies **this** review imported, keyed by `github_root_comment_id`. A published finding whose
+  last external message is not from the comment's author is a finding we never answered — a decline —
+  even when the parent never synced that reply. `evidence_from_imports` builds it; a reply authored by
+  us means we answered and is not a decline.
+
 ## A review can be asked not to propose fixes
 
 `code_reviews.include_fix` (phase 64, default `true`) decides whether findings prescribe a remedy.

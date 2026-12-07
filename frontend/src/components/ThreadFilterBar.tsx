@@ -1,10 +1,12 @@
 import { cn } from "@/lib/utils";
 
-export type ThreadFilter = "all" | "ai" | "github" | "needs";
+export type ThreadFilter = "all" | "ai" | "prior" | "github" | "needs";
 
 export interface FilterCounts {
   all: number;
   ai: number;
+  /** Phase 71: comments this tool published on an earlier turn. */
+  prior: number;
   github: number;
   needs: number;
 }
@@ -12,6 +14,7 @@ export interface FilterCounts {
 const TABS: { value: ThreadFilter; label: string; emoji: string | null }[] = [
   { value: "all", label: "All", emoji: null },
   { value: "ai", label: "AI Findings", emoji: "🤖" },
+  { value: "prior", label: "Previous review", emoji: "🔁" },
   { value: "github", label: "GitHub Threads", emoji: "🐙" },
   { value: "needs", label: "Needs Response", emoji: "⚠️" },
 ];

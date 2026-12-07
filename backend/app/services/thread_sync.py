@@ -47,6 +47,23 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
+# The hidden marker this tool stamps on what it publishes (phase 67/69): `<!-- cr-turn:2 review:61 -->`.
+# Phase 71 reads it back on import so a prior turn's comment is filed as ours, with its provenance.
+TURN_MARKER = re.compile(r"<!--\s*cr-turn:(\d+)\s+review:(\d+)\s*-->")
+
+
+def _provenance(body: str | None) -> tuple[str, int | None, int | None]:
+    """`(origin, source_review_id, source_turn)` for an imported comment body."""
+    match = TURN_MARKER.search(body or "")
+    if not match:
+        return ThreadOrigin.GITHUB_EXISTING, None, None
+    return ThreadOrigin.PRIOR_REVIEW, int(match.group(2)), int(match.group(1))
+
+
+def _without_marker(body: str | None) -> str:
+    """The comment text as a reader sees it — the hidden marker removed."""
+    return TURN_MARKER.sub("", body or "").strip()
+
 
 @dataclass(frozen=True)
 class InboundComment:
@@ -232,13 +249,18 @@ def group_comments(comments: list[dict]) -> list[InboundThread]:
 
 def new_existing_thread(review_id: int, item: InboundThread) -> ReviewThread:
     """One imported conversation: thread + round 1 (already live on GitHub) + its messages."""
+    # Phase 71: a comment this tool published carries the hidden turn marker; that makes it ours from
+    # an earlier pass, not another author's thread. The marker itself is not shown in the app.
+    origin, source_review_id, source_turn = _provenance(item.body)
     thread = ReviewThread(
         review_id=review_id,
         file_path=item.path,
         line_number=item.line_number,
         diff_hunk=item.diff_hunk,
         side="RIGHT",
-        origin=ThreadOrigin.GITHUB_EXISTING,
+        origin=origin,
+        source_review_id=source_review_id,
+        source_turn=source_turn,
         github_root_comment_id=item.root_id,
         original_author=item.author,
         current_round=1,
@@ -247,7 +269,7 @@ def new_existing_thread(review_id: int, item: InboundThread) -> ReviewThread:
     thread.messages.append(
         ThreadMessage(
             role=MessageRole.USER,
-            content=item.body or "(empty comment)",
+            content=_without_marker(item.body) or "(empty comment)",
             round_number=1,
             is_external=True,
             github_comment_id=item.root_id,
@@ -259,7 +281,7 @@ def new_existing_thread(review_id: int, item: InboundThread) -> ReviewThread:
         thread.messages.append(
             ThreadMessage(
                 role=MessageRole.USER,
-                content=reply.body or "(empty comment)",
+                content=_without_marker(reply.body) or "(empty comment)",
                 round_number=1,
                 is_external=True,
                 github_comment_id=reply.id or None,

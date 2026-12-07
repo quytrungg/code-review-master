@@ -9,6 +9,27 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 71 — Prior-review threads, and declines that only exist on the PR — 2026-12-07
+
+Plan: `docs/plans/phase_71_plan.md`. Migration `0031_thread_provenance` adds
+`review_threads.source_review_id` and `source_turn`.
+
+**Added** — the import reads the hidden `cr-turn` marker, so a comment this tool published on an earlier
+turn becomes `origin = PRIOR_REVIEW` with its source review and turn, its body stripped of the marker.
+The workspace gains a **Previous review** tab; those threads are no longer counted as AI Findings, and
+each one shows `Previous review #159 · turn 1`.
+
+**Fixed** — the decline audit re-evaluated nothing when the decline lived on the pull request: it read
+only the parent review's rows, which never had the reply synced. It now also uses the replies the new
+review imported, matched by `github_root_comment_id`, and treats an unanswered author reply as a
+decline. `scripts/backfill_prior_threads.py` reclassifies rows imported before this.
+
+**Verified on real data** — review 161: 16 of its imported threads moved to Previous review, and the
+audit then re-evaluated **20** of the previous turn's findings (all `correct`, with reasons), where
+before it found zero.
+
+---
+
 ## Phase 70 — The re-run dialog: close on start, open instantly — 2026-12-07
 
 Plan: `docs/plans/phase_70_plan.md`. No migration.

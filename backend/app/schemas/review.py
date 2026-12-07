@@ -145,6 +145,9 @@ class ReviewThreadRead(BaseModel):
     ordinal: int = 0
     origin: str = "AI_GENERATED"
     github_root_comment_id: int | None = None
+    # Phase 71: a comment this tool published on an earlier turn says which review and turn wrote it.
+    source_review_id: int | None = None
+    source_turn: int | None = None
     original_author: str | None = None
     current_round: int = 1
     thread_status: str = "active"
@@ -166,6 +169,8 @@ class ReviewThreadRead(BaseModel):
             ordinal=ordinal,
             origin=getattr(row, "origin", "AI_GENERATED") or "AI_GENERATED",
             github_root_comment_id=getattr(row, "github_root_comment_id", None),
+            source_review_id=getattr(row, "source_review_id", None),
+            source_turn=getattr(row, "source_turn", None),
             original_author=getattr(row, "original_author", None),
             current_round=getattr(row, "current_round", 1) or 1,
             thread_status=getattr(row, "thread_status", "active") or "active",

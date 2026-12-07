@@ -52,13 +52,16 @@ class MessageRole:
 
 
 class ThreadOrigin:
-    """Where a thread came from: our model, a deterministic check, or the PR's own comments."""
+    """Where a thread came from: our model, a deterministic check, or a comment on the pull request."""
 
     AI_GENERATED = "AI_GENERATED"
     GITHUB_EXISTING = "GITHUB_EXISTING"
     CHECK = "CHECK"
+    # A comment on the pull request that *this tool* wrote on an earlier turn (phase 71): it carries
+    # the hidden `cr-turn` marker, so it is ours but not this review's finding.
+    PRIOR_REVIEW = "PRIOR_REVIEW"
 
-    ALL = (AI_GENERATED, GITHUB_EXISTING, CHECK)
+    ALL = (AI_GENERATED, GITHUB_EXISTING, CHECK, PRIOR_REVIEW)
 
 
 class ThreadStatus:
@@ -210,6 +213,9 @@ class ReviewThread(Base):
     )
     # Root PR comment: set at ingest for existing threads, backfilled after Round 1 apply for AI ones.
     github_root_comment_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    # Phase 71: for a PRIOR_REVIEW thread, the review and turn that published it (from the marker).
+    source_review_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_turn: Mapped[int | None] = mapped_column(Integer, nullable=True)
     original_author: Mapped[str | None] = mapped_column(Text, nullable=True)
     current_round: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     thread_status: Mapped[str] = mapped_column(

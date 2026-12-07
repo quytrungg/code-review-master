@@ -107,7 +107,9 @@ def test_a_file_outside_the_new_diff_is_skipped_as_outdated():
         ThreadMessage(role=MessageRole.ASSISTANT, content="Save can hang on a slow lookup.")
     )
 
-    entries = decline_audit_service._entries(_source([present, gone]), {"src/a.tsx"})
+    entries = decline_audit_service._entries(
+        _source([present, gone]), _source([]), {"src/a.tsx"}
+    )
 
     assert [entry["file_path"] for entry in entries] == ["src/a.tsx"]
     assert entries[0]["finding"] == "Save can hang on a slow lookup."
@@ -119,7 +121,9 @@ def test_the_decline_evidence_is_the_latest_inbound_reply():
     thread.messages.append(ThreadMessage(role=MessageRole.USER, content="Already handled at line 992."))
     thread.messages.append(ThreadMessage(role=MessageRole.USER, content="The derived flag covers it."))
 
-    entries = decline_audit_service._entries(_source([thread]), {thread.file_path})
+    entries = decline_audit_service._entries(
+        _source([thread]), _source([]), {thread.file_path}
+    )
 
     assert entries[0]["decline_evidence"] == "The derived flag covers it."
 

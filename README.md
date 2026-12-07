@@ -59,8 +59,14 @@ A typical session looks like this:
 
 **Review again** opens a dialog: pick the model the new review should spend, and leave **Re-check
 declined findings** on to have it judge the previous review's conceded findings — `correct`,
-`reopen` or `unclear`, each with a reason, on a card at the top of the new review. Accepted findings
-and files that left the diff are skipped, and nothing is re-filed or published.
+`reopen` or `unclear`, each with a reason, on a card at the top of the new review. A decline is judged
+from both records: what the previous review decided *and* the replies the new review imported from the
+PR, so a comment the author declined on GitHub is audited even if the previous review never synced it.
+Accepted findings and files that left the diff are skipped, and nothing is re-filed or published.
+
+Comments this tool published on an earlier turn come back on a new review under **Previous review**,
+not under **AI Findings** — the published body carries a hidden `cr-turn` marker naming the review and
+turn, and the import reads it.
 
 Every review is a **turn** in its PR's chain (1 for the first, +1 for each delta or re-run). It is ours,
 not the PR author's: the header shows a `Turn N` badge, each published round records
