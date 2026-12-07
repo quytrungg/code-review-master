@@ -153,6 +153,16 @@ PR itself, so it analyses the head at that moment and the skill library installe
 running review for the same PR → `409`, no recorded model → `422`), and re-running a re-run extends
 the chain rather than looping.
 
+## A review can be asked not to propose fixes
+
+`code_reviews.include_fix` (phase 64, default `true`) decides whether findings prescribe a remedy.
+It is read at both places a comment body is written: `prompts.build_output_contract(include_fix)`
+for ingest and `summarise.build_round_contract(include_fix)` for the round summariser. Both build
+their variant by swapping **one clause** in the contract — never a second copy of the prompt — so the
+fix-on text stays byte-identical and the two variants cannot drift. The flag is set when the review is
+created and cannot retroactively un-write text; start a review (or a **Review again**) with it off
+instead of flipping it afterwards.
+
 ## Deterministic checks run before the model
 
 `checks_service` packs are data (id, rules) and off unless `settings.check_packs` lists them. Hits

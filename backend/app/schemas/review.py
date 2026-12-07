@@ -13,6 +13,9 @@ class CreateReviewRequest(BaseModel):
     model: str = Field(min_length=1)
     # Core Skill Foundation directory id; defaults to the built-in `code-review`.
     skill_foundation: str | None = None
+    # Phase 64: ask the model to name the problem without prescribing a fix. Default keeps the
+    # behaviour every existing review had.
+    include_fix: bool = True
 
 
 class CreateReviewAccepted(BaseModel):
@@ -207,6 +210,8 @@ class CodeReviewDetail(CodeReviewSummary):
     suggested_verdict: str | None = None
     confidence_percentage: int | None = None
     suggested_verdict_note: str | None = None
+    # Does this review propose fixes, or only name the problem? (phase 64)
+    include_fix: bool = True
     github_review_url: str | None = None
     # True once this review approved the pull request; the apply button reads it to avoid a duplicate.
     approval_published: bool = False
@@ -226,6 +231,7 @@ class CodeReviewDetail(CodeReviewSummary):
             suggested_verdict=row.suggested_verdict,
             confidence_percentage=row.confidence_percentage,
             suggested_verdict_note=getattr(row, "suggested_verdict_note", None),
+            include_fix=bool(getattr(row, "include_fix", True)),
             github_review_url=row.github_review_url,
             approval_published=bool(getattr(row, "approval_published", False)),
             threads=[

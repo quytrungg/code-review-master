@@ -185,13 +185,19 @@ export const api = {
 
   listReviews: () => request<CodeReviewSummary[]>("/reviews"),
 
-  createReview: (prUrl: string, model: string, skillFoundation?: string) =>
+  createReview: (
+    prUrl: string,
+    model: string,
+    skillFoundation?: string,
+    includeFix: boolean = true,
+  ) =>
     request<CreateReviewAccepted>("/reviews", {
       method: "POST",
       body: JSON.stringify({
         pr_url: prUrl,
         model,
         skill_foundation: skillFoundation || null,
+        include_fix: includeFix,
       }),
     }),
 

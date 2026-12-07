@@ -9,6 +9,33 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 64 — A review can decline to propose fixes — 2026-12-06
+
+Plan: `docs/plans/phase_64_plan.md`. Migration `0026_review_include_fix` adds
+`code_reviews.include_fix` (`BOOLEAN NOT NULL DEFAULT true`), so every existing review behaves
+exactly as before.
+
+### Added
+
+- **Include fix suggestions** in **New code review**. On by default; switched off, findings name the
+  problem and why it matters and stop there — no proposed fix, no pasted code, no suggested change.
+- The flag is stored on the review and reaches **both** places a comment body is written: the ingest
+  contract (`prompts.build_output_contract`) and the round summariser
+  (`summarise.build_round_contract`), so a published comment cannot contradict the checkbox.
+- `GET /api/reviews/{id}` echoes `include_fix`, and `POST /api/reviews` accepts it.
+
+### Changed
+
+- The two contracts are built by swapping a single clause rather than duplicating the whole prompt,
+  so the fix-on text is byte-identical to before and the variants cannot drift.
+
+### Not done
+
+- No per-finding toggle, and turning the flag off later cannot un-write text that was already
+  generated with it on — start a review with it off (or use **Review again**) instead.
+
+---
+
 ## Phase 63 — Review the same PR again, as a new review — 2026-12-04
 
 Plan: `docs/plans/phase_63_plan.md`. No migration: `parent_review_id`, `model_used` and

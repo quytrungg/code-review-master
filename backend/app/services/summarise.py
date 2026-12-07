@@ -69,6 +69,26 @@ Rules:
 - Never invent a change, a test or a decision that is not in the conversation.
 """.strip()
 
+# The clause that differs when the review asked for no fixes (phase 64). Swapped rather than
+# duplicated, so the two variants of the contract cannot drift.
+_ROUND_FIX_RULE = (
+    "- First round of an AI finding: state the problem, where it is, and the agreed fix, keeping the\n"
+    "  original severity prefix (`**High** — …`)."
+)
+_ROUND_NO_FIX_RULE = (
+    "- First round of an AI finding: state the problem and where it is, but do NOT propose a fix and do\n"
+    "  not paste code — the reviewer decides the remedy. Keep the original severity prefix\n"
+    "  (`**High** — …`)."
+)
+
+
+def build_round_contract(include_fix: bool = True) -> str:
+    """The round-summary contract, with or without the "agreed fix" clause."""
+    if include_fix:
+        return ROUND_SUMMARY_CONTRACT
+    return ROUND_SUMMARY_CONTRACT.replace(_ROUND_FIX_RULE, _ROUND_NO_FIX_RULE)
+
+
 
 @dataclass
 class SummariseOutcome:
@@ -245,7 +265,9 @@ async def summarise_round(
 
     bundle = skill_loader.load_bundle(language_hints([thread.file_path]), root=root)
     system_prompt = (
-        prompts.build_discussion_system_prompt(bundle.text) + "\n\n" + ROUND_SUMMARY_CONTRACT
+        prompts.build_discussion_system_prompt(bundle.text)
+        + "\n\n"
+        + build_round_contract(bool(getattr(review, "include_fix", True)))
     )
     user_prompt = build_round_summary_prompt(review, thread, round_row)
 

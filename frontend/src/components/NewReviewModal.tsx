@@ -28,6 +28,8 @@ export function NewReviewModal({ onClose }: { onClose: () => void }) {
   const [foundations, setFoundations] = useState<Foundation[]>([]);
   const [foundation, setFoundation] = useState("");
   const [defaultFoundation, setDefaultFoundation] = useState("code-review");
+  // Phase 64: a review can name the problem without prescribing a fix.
+  const [includeFix, setIncludeFix] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [starting, setStarting] = useState(false);
@@ -59,7 +61,7 @@ export function NewReviewModal({ onClose }: { onClose: () => void }) {
     setStarting(true);
     setError(null);
     try {
-      const review = await api.createReview(prUrl.trim(), model, foundation);
+      const review = await api.createReview(prUrl.trim(), model, foundation, includeFix);
       navigate(`/reviews/${review.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to start the review");
@@ -149,6 +151,23 @@ export function NewReviewModal({ onClose }: { onClose: () => void }) {
             ))}
           </Select>
         </div>
+
+        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-canvas/40 px-3 py-2">
+          <input
+            type="checkbox"
+            checked={includeFix}
+            onChange={(event) => setIncludeFix(event.target.checked)}
+            disabled={starting}
+            className="mt-0.5 h-3.5 w-3.5 cursor-pointer accent-accent"
+          />
+          <span className="space-y-0.5">
+            <span className="block text-xs font-medium text-ink">Include fix suggestions</span>
+            <span className="block text-[11px] text-inkMuted">
+              When off, findings state the problem and why it matters, without proposing a fix or
+              pasting code — you decide the remedy. Applies to the comments this review writes.
+            </span>
+          </span>
+        </label>
 
         {catalogError ? (
           <p className="flex items-center gap-1.5 text-xs text-danger">

@@ -122,7 +122,12 @@ async def create_review(
     """Accept the review and return immediately; progress streams from /{id}/events."""
     try:
         review = create_running_review(
-            db, user.id, payload.pr_url, payload.model, payload.skill_foundation
+            db,
+            user.id,
+            payload.pr_url,
+            payload.model,
+            payload.skill_foundation,
+            include_fix=payload.include_fix,
         )
     except PipelineError as exc:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
