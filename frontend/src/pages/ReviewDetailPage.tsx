@@ -662,7 +662,12 @@ export function ReviewDetailPage() {
         <RerunModal
           review={review}
           onClose={() => setRerunOpen(false)}
-          onStarted={(reviewId) => navigate(`/reviews/${reviewId}`)}
+          onStarted={(reviewId) => {
+            // Phase 70: close before leaving. The page component is reused across review ids, so a
+            // dialog left open would sit on top of the review that was just created.
+            setRerunOpen(false);
+            navigate(`/reviews/${reviewId}`);
+          }}
         />
       ) : null}
 

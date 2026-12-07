@@ -9,6 +9,21 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 70 — The re-run dialog: close on start, open instantly — 2026-12-07
+
+Plan: `docs/plans/phase_70_plan.md`. No migration.
+
+**Fixed** — *Start review* now closes the dialog before navigating; the page component is reused across
+review ids, so the dialog used to stay on top of the review it had just created.
+
+**Changed** — the model catalogue is cached for 60 seconds and de-duplicated across callers
+(`lib/modelCatalog.ts`), so opening *Review again* twice costs one provider probe instead of two
+(~1.0 s each, measured). The dialog no longer blocks on it: the review's own model is preselected,
+*Start review* is enabled while the catalogue loads, and the select shows the known model instead of
+being blank.
+
+---
+
 ## Phase 69 — Keep the turn private: a marker, not a footer — 2026-12-07
 
 Plan: `docs/plans/phase_69_plan.md`. Migration `0030_round_published_turn` adds
