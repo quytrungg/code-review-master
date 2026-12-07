@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -297,6 +298,52 @@ def create_running_review(
         progress=2,
     )
     return review
+
+
+def rerun_review(db: Session, user_id: int, source: CodeReview) -> CodeReview:
+    """Start a fresh review of the same pull request, linked back to `source`.
+
+    A re-run is a **new row**, never an in-place reset: the source's threads, discussions and
+    applied state are evidence, and overwriting them would destroy it. `parent_review_id` is what
+    marks it as a re-run (`trigger` stays NULL, which already means "the operator started this by
+    hand"), so every branch that switches on `trigger` keeps its meaning.
+
+    The new review fetches the pull request itself, so it analyses whatever the head is now and
+    whatever skill library is installed now — that is what makes "update the library, then review
+    again" work.
+    """
+    if source.status == ReviewStatus.RUNNING:
+        raise PipelineError("That review is still running; wait for it to finish.", 409)
+    if source.trigger == ReviewTrigger.COMPARISON:
+        raise PipelineError(
+            "A comparison review is read-only: re-run the primary review instead.", 409
+        )
+    if not source.model_used:
+        # Every review records the model it ran with; a row without one predates that column and
+        # cannot be re-run without guessing what to spend.
+        raise PipelineError(
+            "That review has no model recorded, so it cannot be re-run. Start a new review instead.",
+            422,
+        )
+    already_running = db.scalars(
+        select(CodeReview).where(
+            CodeReview.user_id == user_id,
+            CodeReview.pr_url == source.pr_url,
+            CodeReview.status == ReviewStatus.RUNNING,
+        )
+    ).first()
+    if already_running is not None:
+        raise PipelineError(
+            f"A review for this PR is already running (#{already_running.id}).", 409
+        )
+    return create_running_review(
+        db,
+        user_id,
+        source.pr_url,
+        source.model_used,
+        source.skill_foundation,
+        parent_review_id=source.id,
+    )
 
 
 def schedule_ingest(

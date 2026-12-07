@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { Check, FileSearch, Loader2, RefreshCw, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -26,6 +26,8 @@ export function ReviewDetailPage() {
   const reviewId = Number(id);
 
   const [review, setReview] = useState<CodeReviewDetail | null>(null);
+  const [rerunning, setRerunning] = useState(false);
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -123,6 +125,24 @@ export function ReviewDetailPage() {
   // discussion card does the mirror image through its `selected` effect in CommentBox.
   function scrollToCode(threadId: number) {
     codeRefs.current[threadId]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  /** Start a fresh review of the same PR and follow it: the source review stays as it is. */
+  async function rerunReview() {
+    if (!review) return;
+    setRerunning(true);
+    setActionError(null);
+    setNotice(null);
+    try {
+      const created = await api.rerunReview(review.id);
+      navigate(`/reviews/${created.id}`);
+    } catch (error) {
+      setActionError(
+        error instanceof ApiError ? error.message : "Could not start the review again",
+      );
+    } finally {
+      setRerunning(false);
+    }
   }
 
   function select(threadId: number) {
@@ -436,7 +456,11 @@ export function ReviewDetailPage() {
   return (
     <div className="flex flex-col gap-4 pb-44">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <ReviewHeader review={review} />
+        <ReviewHeader
+          review={review}
+          onRerun={() => void rerunReview()}
+          rerunning={rerunning}
+        />
         <div className="flex items-center gap-1.5">
           <Button
             variant="ghost"

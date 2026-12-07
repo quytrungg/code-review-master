@@ -9,6 +9,54 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 63 — Review the same PR again, as a new review — 2026-12-04
+
+Plan: `docs/plans/phase_63_plan.md`. No migration: `parent_review_id`, `model_used` and
+`skill_foundation` already exist.
+
+### Added
+
+- **Review again** in the review header starts a fresh review of the same pull request and opens it.
+  The new review fetches the PR itself, so it analyses the current head and the skill library that is
+  installed now — the natural second half of "update the library, then review again".
+- **`POST /api/reviews/{id}/rerun`** → `202` with the new review's id, `parent_review_id` pointing at
+  the one it repeats, `trigger` left `NULL` (still "the operator started this").
+
+### Changed
+
+- **A re-run is a new row, never an in-place reset.** The source review's threads, discussions and
+  applied state are evidence; overwriting them would destroy it. Re-running a re-run extends the
+  chain instead of creating a loop.
+- Guards: another account's review is `404`; a review still `running` is `409`; a comparison review
+  is `409` (re-run the primary); a PR that already has a running review is `409`; a row without a
+  recorded model is `422` rather than a guess at what to spend.
+
+---
+
+## Phase 62 — Update the review-skill library from its source — 2026-12-04
+
+Plan: `docs/plans/phase_62_plan.md`. No migration: the source is environment configuration.
+
+### Added
+
+- **Skills → Library source.** The default review-skill library can be pulled from a git repository
+  instead of a redeploy: the card shows the configured URL/ref, the installed version and whether it
+  may write, with **Check for updates** (a comparison only) and **Update library**.
+- **`GET /api/skills/source`**, **`POST /api/skills/source/check`**,
+  **`POST /api/skills/source/update`** — the last replaces `SKILLS_DIR` atomically and keeps the
+  previous tree as `code-review.bak-<timestamp>`.
+- Settings `SKILLS_SOURCE_URL` (empty disables), `SKILLS_SOURCE_REF` (`main`),
+  `SKILLS_SOURCE_PATH` (`skills/code-review`), `SKILLS_SOURCE_TIMEOUT_S` (`60`).
+
+### Changed
+
+- **A machine that cannot read the source keeps reviewing.** No permission, no network, no `git`, a
+  source without `SKILL.md`, or an unparsable version each return `ok: false` with git's own words
+  and a warning — the installed library is left byte-identical, because the clone, the validation
+  and the swap all happen before anything touches the live directory.
+- Read-only deployments (`SERVERLESS=true`) can check but never update: the endpoint answers `403`
+  with the same reason the upload guard uses.
+
 ---
 
 ## Phase 61 — Bulk accept: decide every finding at once — 2026-11-26

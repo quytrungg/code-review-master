@@ -58,7 +58,7 @@ from app.services.apply_service import apply_review, decide_round, decide_rounds
 from app.services.discussion import discuss_threads, prepare_discussion, stream_discussion
 from app.services.llm_service import LLMError
 from app.services.progress import bus
-from app.services.review_pipeline import PipelineError, create_running_review, schedule_ingest
+from app.services.review_pipeline import PipelineError, create_running_review, rerun_review, schedule_ingest
 from app.services.verdict import VerdictError, push_back
 from app.services.skills_service import SkillError
 from app.models.watch import ReviewTrigger
@@ -126,6 +126,29 @@ async def create_review(
         )
     except PipelineError as exc:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+    schedule_ingest(review.id, background)
+    return CreateReviewAccepted(
+        id=review.id, status=review.status, skill_foundation=review.skill_foundation
+    )
+
+
+@router.post("/{review_id}/rerun", status_code=202, response_model=CreateReviewAccepted)
+async def rerun_review_endpoint(
+    review_id: int,
+    user: CurrentUser,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> CreateReviewAccepted:
+    """Review this pull request again as a **new** review, linked to the one it repeats.
+
+    The source review is left exactly as it is — a re-run adds evidence, it does not rewrite it.
+    """
+    source = _owned_review(db, user.id, review_id)
+    try:
+        review = rerun_review(db, user.id, source)
+    except PipelineError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
     schedule_ingest(review.id, background)
     return CreateReviewAccepted(

@@ -57,6 +57,15 @@ class Settings(BaseSettings):
     # Budgets. The skill library is far larger than a prompt, so it is sampled by relevance.
     skills_max_chars: int = 80_000
     diff_max_chars: int = 60_000
+
+    # Skill library source (phase 62). The default review-skill library can be refreshed from a git
+    # repository instead of a redeploy: `skills_source_url` empty disables the feature. The process
+    # uses the operator's ambient git credentials (SSH key, credential helper) exactly as a shell
+    # would — no token is stored in the app, and a refusal is reported, never worked around.
+    skills_source_url: str | None = None
+    skills_source_ref: str = "main"
+    skills_source_path: str = "skills/code-review"
+    skills_source_timeout_s: int = 60
     # Past `diff_max_chars` the diff is reviewed in parts instead of being truncated: each part
     # holds whole files up to this many rendered characters, at most `llm_review_concurrency` in
     # flight. A single file larger than one part gets a part of its own.

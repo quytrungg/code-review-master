@@ -203,6 +203,37 @@ export interface SessionSource {
   detail?: string | null;
 }
 
+export interface SkillSource {
+  configured: boolean;
+  url: string | null;
+  ref: string;
+  path: string;
+  installed_version: string | null;
+  file_count: number;
+  writable: boolean;
+  git_available: boolean;
+}
+
+export interface SkillSourceCheck {
+  ok: boolean;
+  detail: string;
+  installed_version: string | null;
+  remote_version: string | null;
+  update_available: boolean;
+  warnings: string[];
+}
+
+export interface SkillSourceUpdate {
+  ok: boolean;
+  updated: boolean;
+  from_version: string | null;
+  to_version: string | null;
+  files: number;
+  backup: string | null;
+  detail: string;
+  warnings: string[];
+}
+
 export interface SkillFileUpload {
   path: string;
   foundation: string;

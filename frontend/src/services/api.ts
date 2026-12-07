@@ -33,6 +33,9 @@ import type {
   BulkRoundDecisionResponse,
   SettingsUpdate,
   SimilarFindingsResponse,
+  SkillSource,
+  SkillSourceCheck,
+  SkillSourceUpdate,
   SyncResponse,
   SkillEvolutionAnalysis,
   SkillEvolutionApplyResponse,
@@ -278,6 +281,10 @@ export const api = {
   syncReview: (reviewId: number) =>
     request<SyncResponse>(`/reviews/${reviewId}/sync`, { method: "POST" }),
 
+  /** Start a fresh review of the same PR; the response is the new review, not this one. */
+  rerunReview: (reviewId: number) =>
+    request<CreateReviewAccepted>(`/reviews/${reviewId}/rerun`, { method: "POST" }),
+
   decideRound: (reviewId: number, roundId: number, decision: RoundDecision, summary?: string) =>
     request<RoundDecisionResponse>(`/reviews/${reviewId}/rounds/${roundId}/decision`, {
       method: "POST",
@@ -405,6 +412,14 @@ export const api = {
   listModels: () => request<ModelCatalog>("/models"),
 
   listSkills: () => request<SkillsResponse>("/skills"),
+
+  getSkillSource: () => request<SkillSource>("/skills/source"),
+
+  checkSkillSource: () =>
+    request<SkillSourceCheck>("/skills/source/check", { method: "POST" }),
+
+  updateSkillSource: () =>
+    request<SkillSourceUpdate>("/skills/source/update", { method: "POST" }),
 
   uploadSkillFile: (file: File) => {
     const body = new FormData();
