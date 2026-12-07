@@ -214,6 +214,21 @@ def _batches(entries: list[dict], size: int) -> list[list[dict]]:
     return [entries[index : index + size] for index in range(0, len(entries), size)]
 
 
+def _refresh_threads(db: Session, review: CodeReview) -> None:
+    """Make the threads ingest just added visible to `review.threads` (phase 73).
+
+    `execute()` attaches imported threads with `db.add(thread)`; the relationship was already loaded
+    (empty) by then, so reading `review.threads` here returned no import and the evidence lookup found
+    nothing. Flushing the pending inserts and expiring the collection re-reads both.
+    """
+    flusher = getattr(db, "flush", None)
+    if callable(flusher):
+        flusher()
+    expirer = getattr(db, "expire", None)
+    if callable(expirer):
+        expirer(review, ["threads"])
+
+
 def _merge(entries: list[dict], document) -> list[dict]:
     """Attach the model's outcome to each entry; a missing or unusable answer is `unclear`."""
     answers: dict[int, dict] = {}
@@ -258,6 +273,7 @@ async def audit(db: Session, review: CodeReview, *, files) -> str | None:
         logger.info("Decline audit skipped: source review %s is gone", parent_id)
         return None
 
+    _refresh_threads(db, review)
     entries = _entries(
         source, review, {file.path for file in files}, evidence_from_imports(review)
     )
