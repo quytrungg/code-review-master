@@ -151,6 +151,8 @@ export interface ThreadRound {
   final_summary: string | null;
   status: RoundStatus;
   published_github_comment_id: number | null;
+  /** Phase 69: which review pass posted this round — shown in the app, never in the comment. */
+  published_turn: number | null;
   created_at: string | null;
   updated_at: string | null;
 }

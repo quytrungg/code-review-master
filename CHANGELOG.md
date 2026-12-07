@@ -9,6 +9,22 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 69 — Keep the turn private: a marker, not a footer — 2026-12-07
+
+Plan: `docs/plans/phase_69_plan.md`. Migration `0030_round_published_turn` adds
+`thread_rounds.published_turn`.
+
+**Changed** — `_with_turn` writes only the hidden `<!-- cr-turn:N review:ID -->` marker; the visible
+`_Review turn N_` footer is gone, so a published comment reads exactly as before phase 67. The turn is
+recorded instead: `published_turn` is set when a round publishes (inline finding or reply), exposed on
+the round, and shown as `turn N` beside a published round in the app.
+
+**Note** — comments published with the old footer keep it until someone edits them; the marker is
+additive, so nothing breaks either way. Migration rows are `NULL`, which honestly means "posted before
+we recorded this", not turn 1.
+
+---
+
 ## Phase 68 — Read the skill library in the app — 2026-12-07
 
 Plan: `docs/plans/phase_68_plan.md`. No migration — nothing is stored.

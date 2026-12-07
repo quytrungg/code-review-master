@@ -154,20 +154,22 @@ def _has_open_reply_round(review: CodeReview) -> bool:
     return False
 
 
-def _with_turn(text: str, review: CodeReview, round_number: int | None = None) -> str:
-    """Append the review turn to a body before it is published (phase 67).
+def _with_turn(text: str, review: CodeReview) -> str:
+    """Append the review turn to a body as a **hidden** marker before it is published (phase 69).
 
-    A PR can be reviewed several times, and the comments otherwise look identical. The footer is
-    visible so a reader knows which pass they are looking at; the `cr-turn` marker keeps it
-    machine-readable. Idempotent: a body that already carries a marker is returned untouched, so
-    re-applying cannot stack footers.
+    Phase 67 wrote a visible footer, which put our bookkeeping in front of the PR author. The turn is
+    ours: it goes into `thread_rounds.published_turn` (the record we query) and into an HTML comment
+    that GitHub does not render (so a comment we did not store can still be attributed). Nothing
+    visible changes for a reader.
+
+    Idempotent: a body that already carries a marker is returned untouched, so re-applying cannot
+    stack markers on text that was published before this phase.
     """
     body = (text or "").rstrip()
     if not body or "<!-- cr-turn:" in body:
         return body
     turn = int(getattr(review, "turn_number", 1) or 1)
-    label = f"Review turn {turn}" if not round_number or round_number <= 1 else f"Review turn {turn} · round {round_number}"
-    return f"{body}\n\n---\n_{label}_\n\n<!-- cr-turn:{turn} review:{review.id} -->"
+    return f"{body}\n\n<!-- cr-turn:{turn} review:{review.id} -->"
 
 
 def recompute_status(review: CodeReview) -> str:
@@ -624,6 +626,8 @@ async def apply_review(
                     thread.thread_status = ThreadStatus.RESOLVED
                     continue
                 first.status = RoundStatus.PUBLISHED
+                # Phase 69: the turn is recorded on the round, not rendered into the comment.
+                first.published_turn = int(getattr(review, "turn_number", 1) or 1)
                 if not first.final_summary:
                     first.final_summary = thread.summary or _last_assistant_text(thread)
                 thread.thread_status = ThreadStatus.APPLIED
@@ -648,7 +652,7 @@ async def apply_review(
             continue
         try:
             posted = await vcs.post_reply(
-                key, ref, thread.github_root_comment_id, _with_turn(text, review, item.round_number)
+                key, ref, thread.github_root_comment_id, _with_turn(text, review)
             )
         except VCSError as exc:
             warnings.append(
@@ -657,6 +661,7 @@ async def apply_review(
             continue
         item.final_summary = text
         item.status = RoundStatus.PUBLISHED
+        item.published_turn = int(getattr(review, "turn_number", 1) or 1)
         item.published_github_comment_id = _as_int(posted.get("id"))
         thread.thread_status = ThreadStatus.APPLIED
         replies_posted += 1

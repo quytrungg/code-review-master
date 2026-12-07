@@ -60,6 +60,7 @@ function fallbackRound(): ThreadRound {
     final_summary: null,
     status: "drafting",
     published_github_comment_id: null,
+    published_turn: null,
     created_at: null,
     updated_at: null,
   };

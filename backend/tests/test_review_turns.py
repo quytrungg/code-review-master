@@ -1,7 +1,8 @@
-"""Review turns: one number per pass, stamped on every published body (phase 67).
+"""Review turns: a number per pass, recorded on the round and hidden in the published body.
 
 A pull request can be reviewed several times — the initial pass, a watch delta, a re-run after the
-rules changed — and without this the comments are indistinguishable in the app and on GitHub.
+rules changed. The number is ours: it is stored on the round and written to the comment only as an
+invisible marker, never as text the PR author reads (phase 67 wrote a footer; phase 69 hides it).
 """
 
 from __future__ import annotations
@@ -41,24 +42,18 @@ def test_each_rerun_increments_the_turn(client, monkeypatch):
     assert client.get(f"/api/reviews/{third.json()['id']}").json()["turn_number"] == 3
 
 
-def test_the_footer_names_the_turn_and_is_idempotent():
+def test_the_turn_is_a_hidden_marker_and_never_visible_text():
     review = CodeReview(id=61, pr_url=PR_URL, vcs="github", status="draft", turn_number=2)
 
     marked = apply_service._with_turn("**Medium** — a finding.", review)
 
-    assert marked.endswith("<!-- cr-turn:2 review:61 -->")
-    assert "_Review turn 2_" in marked
     assert marked.startswith("**Medium** — a finding.")
-    # Re-applying must not stack a second footer.
+    assert marked.endswith("<!-- cr-turn:2 review:61 -->")
+    # Nothing a reader of the pull request would see: no rule, no footer, no italic line.
+    assert "---" not in marked
+    assert "Review turn" not in marked
+    # Re-applying must not stack a second marker.
     assert apply_service._with_turn(marked, review) == marked
-
-
-def test_a_later_round_is_named_in_the_footer():
-    review = CodeReview(id=61, pr_url=PR_URL, vcs="github", status="draft", turn_number=2)
-
-    marked = apply_service._with_turn("Reply text.", review, round_number=3)
-
-    assert "_Review turn 2 · round 3_" in marked
 
 
 def test_an_empty_body_is_not_marked():
@@ -67,7 +62,7 @@ def test_an_empty_body_is_not_marked():
     assert apply_service._with_turn("   ", review) == ""
 
 
-def test_the_published_inline_body_carries_the_turn(client, monkeypatch):
+def test_a_published_finding_records_its_turn_on_the_round(client, monkeypatch):
     review = _seed(client, monkeypatch)
     accept_findings(client, review)
     calls: list[dict] = []
@@ -77,10 +72,20 @@ def test_the_published_inline_body_carries_the_turn(client, monkeypatch):
         return {"html_url": "https://github.com/octo/example/pull/123#pullrequestreview-1"}
 
     monkeypatch.setattr(github_service, "post_review", fake_post)
-    response = client.post(f"/api/reviews/{review['id']}/apply", json={"event": "REQUEST_CHANGES"})
+    applied = client.post(f"/api/reviews/{review['id']}/apply", json={"event": "REQUEST_CHANGES"})
 
-    assert response.status_code == 200, response.text
+    assert applied.status_code == 200, applied.text
     bodies = [comment["body"] for comment in calls[0]["comments"]]
     assert bodies, "nothing was published"
     assert all("<!-- cr-turn:1 review:" in body for body in bodies)
-    assert all("_Review turn 1_" in body for body in bodies)
+    assert all("Review turn" not in body for body in bodies)
+
+    detail = client.get(f"/api/reviews/{review['id']}").json()
+    published = [
+        round_row
+        for thread in detail["threads"]
+        for round_row in thread["rounds"]
+        if round_row["status"] == "published"
+    ]
+    assert published, "no round was marked published"
+    assert all(round_row["published_turn"] == 1 for round_row in published)

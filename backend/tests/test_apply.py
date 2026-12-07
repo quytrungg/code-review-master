@@ -67,9 +67,9 @@ def test_apply_posts_the_review_payload_and_marks_applied(client, monkeypatch):
     assert first_comment["line"] == 11
     assert first_comment["side"] == "RIGHT"
     assert published_body(first_comment["body"]) == "**High** — bounded query, verified."
-    # Phase 67: the body is published with the turn it came from, once.
+    # Phase 67/69: the body carries the turn as a hidden marker, once, and nothing visible.
     assert first_comment["body"].count("<!-- cr-turn:") == 1
-    assert "_Review turn 1_" in first_comment["body"]
+    assert "Review turn" not in first_comment["body"]
 
     assert body["comments_posted"] == 2
     assert body["dropped"] == []
