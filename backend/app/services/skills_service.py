@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.core.config import get_settings
+from app.services import skill_loader
+from app.services.diff_parser import language_hints
 
 DEFAULT_FOUNDATION = "code-review"
 # `.yml` is writable so a foundation can carry machine-readable rules; the loader reads it too.
@@ -30,6 +32,8 @@ SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,49}$")
 CLONE_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SKIP_DIRS = {"__MACOSX", "__pycache__", ".git"}
 SKIP_NAMES = {".DS_Store", "Thumbs.db"}
+# The browser renders one file at a time; this keeps a pathological file from stalling the tab.
+MAX_BROWSER_CHARS = 400_000
 
 
 class SkillError(Exception):
@@ -452,6 +456,57 @@ def read_foundation_files(foundation_id: str | None) -> dict[str, str]:
 
 def _timestamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+
+
+def list_foundation_files(foundation_id: str | None) -> tuple[str, list[tuple[str, int]], int]:
+    """Every readable rule file of a foundation as `(path, chars)`, sorted, plus the total (phase 68).
+
+    Paths and sizes only: the browser decides what to fetch, so listing a 43-file library never pulls
+    half a megabyte of markdown.
+    """
+    info = require_foundation(foundation_id)
+    rows: list[tuple[str, int]] = []
+    for path in _iter_skill_files(info.path):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        rows.append((str(path.relative_to(info.path)), len(text)))
+    rows.sort()
+    return info.id, rows, sum(chars for _, chars in rows)
+
+
+def read_foundation_file(foundation_id: str | None, relative: str) -> tuple[str, str]:
+    """One rule file's text, validated the same way a write would be (phase 68).
+
+    `sanitize_relative_path` rejects `..`, absolute paths and non-rule suffixes; `_resolve_inside`
+    proves the resolved target is still under the foundation. A body over `MAX_BROWSER_CHARS` is
+    truncated for the viewer rather than refused — the file is still readable on disk.
+    """
+    info = require_foundation(foundation_id)
+    clean = sanitize_relative_path(relative)
+    target = _resolve_inside(info.path, clean)
+    if not target.is_file():
+        raise SkillError(f"'{clean}' does not exist in this foundation.", 404)
+    try:
+        text = target.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise SkillError(f"'{clean}' could not be read: {exc.strerror or exc}.", 400) from exc
+    if len(text) > MAX_BROWSER_CHARS:
+        text = text[:MAX_BROWSER_CHARS] + "\n\n… truncated for the browser."
+    return clean, text
+
+
+def preview_foundation_bundle(foundation_id: str | None, paths: list[str], overlays: list[str]):
+    """What a review of `paths` would load from this foundation, sets included (phase 68).
+
+    The loader is the source of truth here: this is the same call the pipeline makes, so the preview
+    cannot drift from what a real review reads.
+    """
+    info = require_foundation(foundation_id)
+    roots = overlay_paths(overlays)
+    hints = language_hints(paths) if paths else set()
+    return skill_loader.load_bundle(hints, root=info.path, overlays=roots)
 
 
 def backup_foundation(foundation_id: str | None) -> Path:

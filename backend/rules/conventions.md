@@ -93,3 +93,17 @@ run by default), recorded in the phase plan — not a migration.
   `ok: false` with the reason and keep reviewing with the installed version — the same shape the
   credential probes use, so the page can explain it.
 
+## Skill library reads
+
+- `GET /skills/{id}/files`, `GET /skills/{id}/file?path=…` and `POST /skills/{id}/preview` (phase 68)
+  are read-only: no `require_writable()`, so the browser works on a serverless deployment. They are
+  behind the same session as the rest of `/api`.
+- **A read is validated like a write.** `read_foundation_file` runs `sanitize_relative_path` (so `..`,
+  absolute paths and non-rule suffixes are a `400`) and then `_resolve_inside`, which proves the
+  resolved target is still under the foundation. Never join a request path onto the root without both.
+- **The preview calls the loader, not a copy of it.** `preview_foundation_bundle` uses the same
+  `skill_loader.load_bundle(hints, root, overlays)` the pipeline calls, so "what a review of these
+  files reads" cannot drift from what a review actually reads.
+- The list returns paths and sizes only; a file body is fetched on selection, and one longer than
+  `MAX_BROWSER_CHARS` is truncated for the viewer rather than refused (the file on disk is untouched).
+

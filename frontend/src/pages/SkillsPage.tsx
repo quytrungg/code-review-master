@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { EvolveHistoryModal } from "@/components/EvolveHistoryModal";
 import { FoundationUpload } from "@/components/FoundationUpload";
+import { SkillBrowser } from "@/components/SkillBrowser";
 import { SkillEvolutionModal } from "@/components/SkillEvolutionModal";
 import { api, ApiError } from "@/services/api";
 import type {
@@ -64,6 +65,8 @@ export function SkillsPage() {
   const [model, setModel] = useState("");
   const [foundation, setFoundation] = useState("");
   const [evolveOpen, setEvolveOpen] = useState(false);
+  // Phase 68: which foundation the read-only browser is open on.
+  const [browse, setBrowse] = useState<string | null>(null);
   const [analysing, setAnalysing] = useState(false);
   const [stage, setStage] = useState(0);
   const [stages, setStages] = useState<string[]>(() => evolutionStages());
@@ -363,6 +366,14 @@ export function SkillsPage() {
             <span className="text-xs text-inkMuted">
               {formatChars(defaultFoundation?.total_chars ?? 0)} of prompt material
             </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="ml-auto"
+              onClick={() => setBrowse(defaultFoundation?.id ?? data?.default ?? "code-review")}
+            >
+              <BookOpen className="h-3.5 w-3.5" /> Browse
+            </Button>
           </div>
 
           <details className="rounded-lg border border-border bg-canvas/40 px-3 py-2">
@@ -445,6 +456,14 @@ export function SkillsPage() {
                       </Button>
                     ) : null}
                   </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="mt-2"
+                    onClick={() => setBrowse(foundation.id)}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" /> Browse
+                  </Button>
                   <ul className="mt-2 max-h-24 space-y-0.5 overflow-y-auto font-mono text-[11px] text-inkMuted">
                     {foundation.files.slice(0, 8).map((name) => (
                       <li key={name} className="truncate">
@@ -522,6 +541,14 @@ export function SkillsPage() {
             setModel(choice.model);
             void evolve(choice.foundation, choice.model);
           }}
+        />
+      ) : null}
+
+      {browse ? (
+        <SkillBrowser
+          foundation={browse}
+          foundations={data?.foundations ?? []}
+          onClose={() => setBrowse(null)}
         />
       ) : null}
 
