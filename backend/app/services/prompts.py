@@ -93,8 +93,32 @@ Rules for findings:
 - If the change is clean, return an empty `findings` array with `"verdict": "APPROVE"`.
 """.strip()
 
+# The one line that differs between a review that proposes fixes and one that does not (phase 64).
+# Kept as a pair so `build_output_contract` can swap them without duplicating the whole contract.
+_FIX_RULE = (
+    "- Write `initialComment` in Markdown: what is wrong, why it matters, and the concrete fix.\n"
+    "  Lead with severity (Critical / High / Medium / Low). Do not pad with praise or summary."
+)
+_NO_FIX_RULE = (
+    "- Write `initialComment` in Markdown: what is wrong and why it matters. Do NOT propose a fix, "
+    "do not paste code and do not suggest a change — the reviewer decides what to do about it.\n"
+    "  Lead with severity (Critical / High / Medium / Low). Do not pad with praise or summary."
+)
 
-def build_system_prompt(skills_text: str) -> str:
+
+def build_output_contract(include_fix: bool = True) -> str:
+    """The findings contract, with or without the "and the concrete fix" clause (phase 64).
+
+    A review can be asked to name the problem and stop there; the reviewer decides the remedy. The
+    substitution is deliberate rather than a second copy of the contract, so the two variants cannot
+    drift apart.
+    """
+    if include_fix:
+        return OUTPUT_CONTRACT
+    return OUTPUT_CONTRACT.replace(_FIX_RULE, _NO_FIX_RULE)
+
+
+def build_system_prompt(skills_text: str, include_fix: bool = True) -> str:
     parts = [
         "You are a senior software engineer reviewing a GitHub pull request. You apply the",
         "repository's own review standards, supplied below, and you report only findings that",
@@ -103,7 +127,7 @@ def build_system_prompt(skills_text: str) -> str:
         skills_text.strip()
         or "# Review standards\n\nNo local skill files were found; apply rigorous, general engineering judgement.",
         "",
-        OUTPUT_CONTRACT,
+        build_output_contract(include_fix),
     ]
     return "\n".join(parts)
 

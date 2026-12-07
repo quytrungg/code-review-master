@@ -118,6 +118,11 @@ class CodeReview(Base):
     approval_published: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="0"
     )
+    # Does a review propose fixes, or only name the problem? (phase 64) The flag reaches both
+    # comment-writing prompts: ingest and the round summariser.
+    include_fix: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
     # What the model thinks should happen, and how sure it is (0-100).
     suggested_verdict: Mapped[str | None] = mapped_column(String(32), nullable=True)
     confidence_percentage: Mapped[int | None] = mapped_column(Integer, nullable=True)

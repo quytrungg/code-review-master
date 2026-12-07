@@ -560,6 +560,8 @@ export interface BulkRoundDecisionResponse {
 
 export interface CodeReviewDetail extends CodeReviewSummary {
   commit_id: string | null;
+  /** Phase 64: false when the review was asked to name problems without prescribing fixes. */
+  include_fix?: boolean;
   error: string | null;
   notes: string | null;
   suggested_verdict: ReviewVerdict | null;

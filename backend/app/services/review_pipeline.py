@@ -235,6 +235,7 @@ def create_running_review(
     parent_review_id: int | None = None,
     trigger: str | None = None,
     policy_id: int | None = None,
+    include_fix: bool = True,
 ) -> CodeReview:
     """Validate the request and persist a `running` review row; no network calls.
 
@@ -284,6 +285,7 @@ def create_running_review(
         parent_review_id=parent_review_id,
         trigger=trigger,
         policy_id=policy_id,
+        include_fix=include_fix,
     )
     db.add(review)
     db.commit()
@@ -589,7 +591,9 @@ async def execute(
         progress=45,
     )
 
-    system_prompt = prompts.build_system_prompt(bundle.text)
+    system_prompt = prompts.build_system_prompt(
+        bundle.text, include_fix=bool(getattr(review, "include_fix", True))
+    )
     units = review_units.plan_units(files, config.review_unit_chars, config.diff_max_chars)
     built_prompts: list[prompts.UserPrompt] = []
     for unit in units:
