@@ -9,6 +9,74 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 67 — Review turns, stamped on every published comment — 2026-12-07
+
+Plan: `docs/plans/phase_67_plan.md`. Migration `0029_review_turn` adds `code_reviews.turn_number`
+(`INTEGER NOT NULL DEFAULT 1`).
+
+**Added** — every review records which pass produced it: 1 for a review the operator started, and
+`parent + 1` for a watch delta or a re-run. Published inline comments and thread replies carry it as a
+footer plus a hidden marker, so a PR comment can be traced to its turn:
+
+```
+---
+_Review turn 2_
+
+<!-- cr-turn:2 review:61 -->
+```
+
+**Changed** — the review header shows a `Turn N` badge; the decline audit names the turn each audited
+finding came from.
+
+**Note** — the footer is added at publish time, not to the draft the reviewer approves, and
+`_with_turn` is idempotent, so re-applying cannot stack footers. Rows that predate the migration are
+turn 1; the chain is only meaningful going forward.
+
+---
+
+## Phase 66 — Re-review with a chosen model, and an audit of the declines — 2026-12-07
+
+Plan: `docs/plans/phase_66_plan.md`. Migration `0028_review_decline_audit` adds
+`code_reviews.audit_declines` and `code_reviews.decline_audit`.
+
+**Added** — `POST /api/reviews/{id}/rerun` takes `{"model": "…", "audit_declines": true}`. The model
+defaults to the source's; an unknown one is a `422` from the same validation a new review uses. With
+the flag on, the new review re-checks every finding the source **conceded** — dropped, closed with no
+reply after a pushback, or resolved after an inbound reply — and records, per finding, `correct`,
+`reopen` or `unclear` with a one-sentence reason in `decline_audit`. Accepted findings and files no
+longer in the diff are skipped. The result is advisory: nothing is re-filed or published.
+
+**Changed** — "Review again" opens a dialog: model select (defaulting to the review's own) and the
+audit switch. The review page shows a **Decline audit** card with the counts and the reasons.
+
+**Note** — the audit reads what the app recorded, so a decline the app never saw is invisible: sync
+GitHub replies first, then concede the thread, then re-run. A run with nothing to audit stores `NULL`,
+which is different from an empty list.
+
+---
+
+## Phase 65 — Skill sets, combined with a foundation — 2026-12-07
+
+Plan: `docs/plans/phase_65_plan.md`. Migration `0027_review_skill_overlays` adds
+`code_reviews.skill_overlays` (JSON list of foundation ids, nullable).
+
+**Added** — a review can layer small *skill sets* over its foundation. `POST /api/reviews` takes
+`skill_overlays: ["frontend-declines"]`; the detail echoes the list. The merge happens when the
+prompt is built, so nothing is copied: a set file with the same relative path replaces the base file,
+a new path is added, and the base keeps tracking its own source. Unknown ids are `422` at creation.
+The five prompt sites honour it — ingest, thread summarisation, the round summariser, the discussion
+and the verdict pass — and a re-run inherits the sets of the review it repeats.
+
+**Changed** — New code review lists the sets as checkboxes under the foundation selector; choosing a
+different base drops it from the list.
+
+**Note** — sets share the prompt budget (`SKILLS_MAX_CHARS`) with base references, so a large set can
+evict a large base file; keep sets to a handful of rules. An upload whose files all sit in one folder
+loses that folder when it is materialised, so a set that means to *replace* `references/x.md` must be
+uploaded inside a wrapper directory to keep the path.
+
+---
+
 ## Phase 64 — A review can decline to propose fixes — 2026-12-06
 
 Plan: `docs/plans/phase_64_plan.md`. Migration `0026_review_include_fix` adds

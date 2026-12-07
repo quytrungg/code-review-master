@@ -10,6 +10,7 @@ added or removed by hand is reflected immediately. Two roots participate:
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import shutil
@@ -164,6 +165,55 @@ def require_foundation(foundation_id: str | None) -> FoundationInfo:
         return get_foundation(foundation_id)
     except SkillError as exc:
         raise SkillError(exc.detail, 404) from exc
+
+
+# ---------------------------------------------------------------- skill sets (phase 65)
+#
+# A review names one base foundation plus any number of *sets*: small rule folders layered over it at
+# prompt-build time. Nothing is copied, so a set stays small and the base keeps tracking its source.
+
+
+def parse_overlays(value: str | None) -> list[str]:
+    """The sets stored on a review row. Tolerant: NULL, bad JSON and junk entries all mean "none"."""
+    if not value:
+        return []
+    try:
+        parsed = json.loads(value)
+    except ValueError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [item for item in parsed if isinstance(item, str) and item.strip()]
+
+
+def dump_overlays(ids: list[str] | None) -> str | None:
+    """De-duplicated JSON for the column; `None` when there is nothing to store."""
+    cleaned: list[str] = []
+    for item in ids or []:
+        slug = (item or "").strip()
+        if slug and slug not in cleaned:
+            cleaned.append(slug)
+    return json.dumps(cleaned) if cleaned else None
+
+
+def overlay_paths(ids: list[str] | None) -> list[Path]:
+    """Resolve set ids to directories. An unknown set is a 422 — never a silently ignored rule set."""
+    roots: list[Path] = []
+    for foundation_id in ids or []:
+        if foundation_id == DEFAULT_FOUNDATION:
+            # The base is not an overlay of itself; naming it again is harmless, not an error.
+            continue
+        try:
+            info = get_foundation(foundation_id)
+        except SkillError as exc:
+            raise SkillError(f"Skill set '{foundation_id}' does not exist.", 422) from exc
+        roots.append(info.path)
+    return roots
+
+
+def overlays_for(review) -> list[Path]:
+    """The resolved set directories for a review row (empty when it names none)."""
+    return overlay_paths(parse_overlays(getattr(review, "skill_overlays", None)))
 
 
 def _write_unique(directory: Path, filename: str, payload: bytes) -> Path:

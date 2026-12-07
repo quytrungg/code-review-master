@@ -156,7 +156,9 @@ async def summarise_threads(
         root = None
 
     bundle = skill_loader.load_bundle(
-        language_hints([thread.file_path for thread in threads]), root=root
+        language_hints([thread.file_path for thread in threads]),
+        root=root,
+        overlays=skills_service.overlays_for(review),
     )
     system_prompt = prompts.build_discussion_system_prompt(bundle.text) + "\n\n" + SUMMARISE_CONTRACT
     user_prompt = build_summarise_prompt(threads[:MAX_THREADS_PER_CALL])
@@ -263,7 +265,9 @@ async def summarise_round(
     except SkillError:
         root = None
 
-    bundle = skill_loader.load_bundle(language_hints([thread.file_path]), root=root)
+    bundle = skill_loader.load_bundle(
+        language_hints([thread.file_path]), root=root, overlays=skills_service.overlays_for(review)
+    )
     system_prompt = (
         prompts.build_discussion_system_prompt(bundle.text)
         + "\n\n"

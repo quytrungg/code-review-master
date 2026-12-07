@@ -26,6 +26,7 @@ from app.schemas.review import (
     BulkRoundDecisionResponse,
     CodeReviewDetail,
     CodeReviewSummary,
+    RerunReviewRequest,
     CreateReviewAccepted,
     CreateReviewRequest,
     DiscussRequest,
@@ -128,6 +129,7 @@ async def create_review(
             payload.model,
             payload.skill_foundation,
             include_fix=payload.include_fix,
+            skill_overlays=payload.skill_overlays,
         )
     except PipelineError as exc:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
@@ -143,15 +145,23 @@ async def rerun_review_endpoint(
     review_id: int,
     user: CurrentUser,
     background: BackgroundTasks,
+    payload: RerunReviewRequest | None = None,
     db: Session = Depends(get_db),
 ) -> CreateReviewAccepted:
     """Review this pull request again as a **new** review, linked to the one it repeats.
 
     The source review is left exactly as it is — a re-run adds evidence, it does not rewrite it.
+    The body may choose the model to spend and whether to re-check the findings the source declined.
     """
     source = _owned_review(db, user.id, review_id)
     try:
-        review = rerun_review(db, user.id, source)
+        review = rerun_review(
+            db,
+            user.id,
+            source,
+            model=(payload.model if payload else None),
+            audit_declines=(payload.audit_declines if payload else True),
+        )
     except PipelineError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 

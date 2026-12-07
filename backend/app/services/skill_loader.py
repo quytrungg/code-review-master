@@ -81,21 +81,47 @@ def _cap(text: str, limit: int) -> tuple[str, bool]:
     return text[: cut if cut > 0 else limit] + "\n\n[… truncated to fit the prompt budget …]", True
 
 
+def _merged_files(base: Path, overlays: list[Path] | None) -> list[tuple[str, Path]]:
+    """`(relative_path, absolute_path)` for the base plus each overlay, overlay winning (phase 65).
+
+    Keyed by relative path on purpose: a set can *replace* a base file by shipping the same relative
+    path, or *add* one by shipping a new path. Nothing is copied to disk — the merge exists only for
+    the prompt that is being built.
+    """
+    merged: dict[str, Path] = {str(path.relative_to(base)): path for path in skill_files(base)}
+    for overlay in overlays or []:
+        for path in skill_files(overlay):
+            merged[str(path.relative_to(overlay))] = path
+    return sorted(merged.items())
+
+
 def load_bundle(
-    hints: set[str] | None = None, max_chars: int | None = None, root: Path | None = None
+    hints: set[str] | None = None,
+    max_chars: int | None = None,
+    root: Path | None = None,
+    overlays: list[Path] | None = None,
 ) -> SkillBundle:
-    """Aggregate skill files into one prompt block within a character budget."""
+    """Aggregate skill files into one prompt block within a character budget.
+
+    `overlays` are extra skill folders layered over `root` (phase 65): same relative path replaces,
+    a new path is added. Without overlays the output is exactly what it was before.
+    """
     hints = hints or set()
     budget = max_chars if max_chars is not None else get_settings().skills_max_chars
     base = root or skill_root()
-    files = skill_files(base)
+    files = _merged_files(base, overlays)
     if not files:
         return SkillBundle(text="", included=[], skipped=[])
 
-    entries = [f for f in files if f.name in ENTRY_NAMES and f.parent == base]
+    entries = [
+        (relative, path)
+        for relative, path in files
+        if path.name in ENTRY_NAMES and "/" not in relative
+    ]
+    entry_relatives = {relative for relative, _ in entries}
     ranked = sorted(
-        (f for f in files if f not in entries),
-        key=lambda f: (-_score(str(f.relative_to(base)), hints), str(f.relative_to(base))),
+        ((relative, path) for relative, path in files if relative not in entry_relatives),
+        key=lambda item: (-_score(item[0], hints), item[0]),
     )
 
     chunks: list[str] = []
@@ -103,8 +129,7 @@ def load_bundle(
     skipped: list[str] = []
     remaining = budget
 
-    for path in entries + ranked:
-        relative = str(path.relative_to(base))
+    for relative, path in entries + ranked:
         try:
             body = path.read_text(encoding="utf-8", errors="replace").strip()
         except OSError:

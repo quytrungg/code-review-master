@@ -190,6 +190,7 @@ export const api = {
     model: string,
     skillFoundation?: string,
     includeFix: boolean = true,
+    skillOverlays: string[] = [],
   ) =>
     request<CreateReviewAccepted>("/reviews", {
       method: "POST",
@@ -198,6 +199,7 @@ export const api = {
         model,
         skill_foundation: skillFoundation || null,
         include_fix: includeFix,
+        skill_overlays: skillOverlays,
       }),
     }),
 
@@ -288,8 +290,18 @@ export const api = {
     request<SyncResponse>(`/reviews/${reviewId}/sync`, { method: "POST" }),
 
   /** Start a fresh review of the same PR; the response is the new review, not this one. */
-  rerunReview: (reviewId: number) =>
-    request<CreateReviewAccepted>(`/reviews/${reviewId}/rerun`, { method: "POST" }),
+  rerunReview: (
+    reviewId: number,
+    options: { model?: string; auditDeclines?: boolean } = {},
+  ) =>
+    request<CreateReviewAccepted>(`/reviews/${reviewId}/rerun`, {
+      method: "POST",
+      // Phase 66: the model to spend and whether to re-check the previous review's declines.
+      body: JSON.stringify({
+        model: options.model ?? null,
+        audit_declines: options.auditDeclines ?? true,
+      }),
+    }),
 
   decideRound: (reviewId: number, roundId: number, decision: RoundDecision, summary?: string) =>
     request<RoundDecisionResponse>(`/reviews/${reviewId}/rounds/${roundId}/decision`, {

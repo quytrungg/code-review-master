@@ -187,7 +187,10 @@ async def _ask_document(
     model = llm_service.parse_model_id(review.model_used or "")
     credentials = await keys_service.credentials_for_provider(db, review.user_id, model.provider)
 
-    bundle = skill_loader.load_bundle(language_hints(paths), root=_foundation_root(review))
+    bundle = skill_loader.load_bundle(
+        language_hints(paths), root=_foundation_root(review),
+        overlays=skills_service.overlays_for(review),
+    )
     system_prompt = (
         prompts.build_discussion_system_prompt(bundle.text) + "\n\n" + prompts.VERDICT_CONTRACT
     )

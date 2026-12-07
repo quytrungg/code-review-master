@@ -154,6 +154,22 @@ def _has_open_reply_round(review: CodeReview) -> bool:
     return False
 
 
+def _with_turn(text: str, review: CodeReview, round_number: int | None = None) -> str:
+    """Append the review turn to a body before it is published (phase 67).
+
+    A PR can be reviewed several times, and the comments otherwise look identical. The footer is
+    visible so a reader knows which pass they are looking at; the `cr-turn` marker keeps it
+    machine-readable. Idempotent: a body that already carries a marker is returned untouched, so
+    re-applying cannot stack footers.
+    """
+    body = (text or "").rstrip()
+    if not body or "<!-- cr-turn:" in body:
+        return body
+    turn = int(getattr(review, "turn_number", 1) or 1)
+    label = f"Review turn {turn}" if not round_number or round_number <= 1 else f"Review turn {turn} · round {round_number}"
+    return f"{body}\n\n---\n_{label}_\n\n<!-- cr-turn:{turn} review:{review.id} -->"
+
+
 def recompute_status(review: CodeReview) -> str:
     """Derive the review-level status from the current thread/round state.
 
@@ -577,6 +593,8 @@ async def apply_review(
             )
 
     if initial or approval_only:
+        # Phase 67: every inline body carries the turn it came from, so a PR comment is traceable.
+        comments = [dict(comment, body=_with_turn(comment.get("body", ""), review)) for comment in comments]
         # `comments` is empty only for an approval with nothing accepted: GitHub accepts that as a
         # plain approval and GitLab records an approval without a discussion.
         try:
@@ -629,7 +647,9 @@ async def apply_review(
             )
             continue
         try:
-            posted = await vcs.post_reply(key, ref, thread.github_root_comment_id, text)
+            posted = await vcs.post_reply(
+                key, ref, thread.github_root_comment_id, _with_turn(text, review, item.round_number)
+            )
         except VCSError as exc:
             warnings.append(
                 f"Round {item.round_number} of thread {thread.id} was not posted: {exc.message}"

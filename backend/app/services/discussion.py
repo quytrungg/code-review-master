@@ -197,6 +197,7 @@ async def prepare_discussion(
     bundle = skill_loader.load_bundle(
         language_hints([threads_by_id[entry.thread_id].file_path for entry in entries]),
         root=_foundation_root(review),
+        overlays=skills_service.overlays_for(review),
     )
     system_prompt = prompts.build_discussion_system_prompt(bundle.text)
     from app.services.references import find_references

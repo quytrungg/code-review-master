@@ -98,6 +98,11 @@ def activate(client, version_control_key_id=None, llm_key_id=None):
     return response.json()
 
 
+def published_body(text: str) -> str:
+    """A published body without its phase-67 turn footer, for the tests that assert the wording."""
+    return text.split("\n\n---\n_Review turn", 1)[0]
+
+
 def accept_findings(client, review) -> dict:
     """Accept every AI finding, so an apply has something to publish.
 

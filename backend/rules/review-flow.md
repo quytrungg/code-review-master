@@ -142,6 +142,33 @@ findings-only. `comparison.merge` buckets the two finding sets: same file, at mo
 apart, and either the same normalised key or the identical line — `both` is evidence, not a score.
 Apply on a comparison review is a `409`; accept and apply the primary.
 
+## Skill sets layer over a foundation — they are not copies
+
+A foundation replaces the whole rule folder, so an addition used to mean copying all 42 files. A
+review instead names one base foundation plus any number of **sets** (`code_reviews.skill_overlays`, a
+JSON list of foundation ids) and `skill_loader.load_bundle(..., overlays=[…])` merges them when the
+prompt is built:
+
+- keyed by **relative path** — a set file at `references/x.md` replaces the base file at the same
+  path; a path the base does not have is added;
+- the base entry file (`SKILL.md`) still leads, because entries are detected at the merge root;
+- nothing is written to disk, so the base keeps tracking its source (`SKILLS_DIR`, the library
+  source, the next update).
+
+Three things this costs, and the rules that follow from them:
+
+1. **The budget is shared.** Sets are cheap on disk and not free in the prompt: they compete for
+   `SKILLS_MAX_CHARS` with the base references, so a large set can evict a large base file
+   (`references/frontend-review.md` is 39k). Keep a set to a handful of rules, and raise the budget
+   rather than adding a big set if both are needed.
+2. **The common-root strip bites.** `create_foundation_from_files` strips a directory every uploaded
+   file shares, so a single-file upload of `references/x.md` lands as `x.md` at the root and *adds*
+   instead of replacing. To replace, upload inside a wrapper directory (`set/references/x.md`).
+3. **Resolution is early and loud.** `create_running_review` calls `skills_service.overlay_paths`, so an
+   unknown set is a `422` on the request; at prompt time a set that has since been deleted degrades to
+   "base only" rather than failing the review. Re-runs carry the source review's sets forward, like
+   `include_fix`.
+
 ## A re-run is a new review that points back
 
 `POST /api/reviews/{id}/rerun` (phase 63) creates a **new** review from the source's `pr_url`,
@@ -152,6 +179,35 @@ PR itself, so it analyses the head at that moment and the skill library installe
 `rerun_review()` owns the guards (source still `running` → `409`, comparison → `409`, another
 running review for the same PR → `409`, no recorded model → `422`), and re-running a re-run extends
 the chain rather than looping.
+
+Phase 66 adds two things to that call. A body may name the **model** to spend (defaulting to the
+source's `model_used`) and `audit_declines` (default `true`): the new review then re-reads every
+finding the source **conceded** — dropped, closed with no reply after a pushback, or resolved after an
+inbound reply — and stores `correct` / `reopen` / `unclear` per finding in `decline_audit`, shown as a
+card. It skips a finding nobody argued with and one we answered after their pushback, and skips a file
+that is no longer in the diff. Advisory only: nothing is re-filed or published. The audit reads what
+the app recorded, so a decline that was never synced is invisible — sync GitHub replies, concede the
+thread, then re-run. `NULL` means "no audit ran", which is not "nothing was declined".
+
+## A turn numbers the pass, and every published body carries it
+
+`code_reviews.turn_number` (phase 67) is 1 for a review the operator started and `parent.turn_number
++ 1` for anything created from a parent — a watch delta or a re-run. It is derived once, at creation,
+so deleting a middle review cannot renumber a chain.
+
+`apply_service._with_turn` stamps it at publish time on inline bodies **and** replies:
+
+```
+---
+_Review turn 2_
+
+<!-- cr-turn:2 review:61 -->
+```
+
+Two rules follow. The footer is added at publish, never to the draft the reviewer approves, so what
+they read and what is stored stay clean; and the helper is idempotent on `<!-- cr-turn:`, so an apply
+that retries cannot stack footers. Replies after the first round also name the round
+(`_Review turn 2 · round 3_`) because a reply is a different message from the finding it answers.
 
 ## A review can be asked not to propose fixes
 

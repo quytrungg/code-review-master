@@ -123,6 +123,20 @@ class CodeReview(Base):
     include_fix: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )
+    # Skill sets layered over `skill_foundation` at prompt time (phase 65): a JSON list of foundation
+    # ids, NULL meaning "base only". Nothing is copied — the merge happens in `skill_loader`.
+    skill_overlays: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Phase 66: a re-run can re-check the findings the review it repeats declined.
+    audit_declines: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    # The audit itself, as JSON; NULL means "not run", which is not the same as "nothing declined".
+    decline_audit: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Phase 67: this review's position in its chain — 1 for a root review, parent + 1 for a delta or a
+    # re-run. Stamped on every published comment body so a PR comment can be traced to its turn.
+    turn_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
     # What the model thinks should happen, and how sure it is (0-100).
     suggested_verdict: Mapped[str | None] = mapped_column(String(32), nullable=True)
     confidence_percentage: Mapped[int | None] = mapped_column(Integer, nullable=True)
