@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Input, Label, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { api, ApiError } from "@/services/api";
+import { loadModelCatalog } from "@/lib/modelCatalog";
 import type { Foundation, ModelOption } from "@/types";
 
 const PROVIDER_LABEL: Record<ModelOption["provider"], string> = {
@@ -41,7 +42,7 @@ export function NewReviewModal({ onClose }: { onClose: () => void }) {
     setLoadingCatalog(true);
     setCatalogError(null);
     try {
-      const [catalog, skills] = await Promise.all([api.listModels(), api.listSkills()]);
+      const [catalog, skills] = await Promise.all([loadModelCatalog(), api.listSkills()]);
       setModels(catalog.models);
       setFoundations(skills.foundations);
       setDefaultFoundation(skills.default);

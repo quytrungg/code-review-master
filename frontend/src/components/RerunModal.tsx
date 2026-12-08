@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { Label, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { api, ApiError } from "@/services/api";
+import { loadModelCatalog } from "@/lib/modelCatalog";
 import type { CodeReviewDetail, ModelOption } from "@/types";
 
 /**
@@ -32,8 +33,9 @@ export function RerunModal({
 
   useEffect(() => {
     let live = true;
-    api
-      .listModels()
+    // Phase 70: a cached catalogue, so opening the dialog is instant; the request is shared with any
+    // other dialog that wants it at the same time.
+    loadModelCatalog()
       .then((catalog) => {
         if (!live) return;
         setModels(catalog.models);
@@ -51,7 +53,9 @@ export function RerunModal({
   }, []);
 
   const selected = models.find((item) => item.id === model);
-  const canStart = Boolean(model && selected?.available) && !busy;
+  // The review's own model is already known, so a slow catalogue must not block starting: the API
+  // validates the id (422) and the dialog shows the message if it cannot be spent.
+  const canStart = Boolean(model) && (loading || Boolean(selected?.available)) && !busy;
 
   async function start() {
     setBusy(true);
@@ -89,8 +93,13 @@ export function RerunModal({
             id="rerun-model"
             value={model}
             onChange={(event) => setModel(event.target.value)}
-            disabled={busy || loading}
+            disabled={busy}
           >
+            {/* The review's model is shown even before the catalogue arrives, so the select is never
+                blank on a slow probe. */}
+            {model && !models.some((option) => option.id === model) ? (
+              <option value={model}>{model}</option>
+            ) : null}
             {models.map((option) => (
               <option key={option.id} value={option.id}>
                 {option.label}
@@ -99,7 +108,9 @@ export function RerunModal({
             ))}
           </Select>
           <p className="text-[11px] text-inkMuted">
-            Defaults to the model this review used. The re-run spends on this one instead.
+            {loading
+              ? "Checking which models are available… you can start with this one already."
+              : "Defaults to the model this review used. The re-run spends on this one instead."}
           </p>
         </div>
 
