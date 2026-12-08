@@ -117,6 +117,8 @@ class ThreadRoundRead(BaseModel):
     final_summary: str | None = None
     status: str = "drafting"
     published_github_comment_id: int | None = None
+    # Phase 69: the turn that posted it — our record, never rendered into the comment body.
+    published_turn: int | None = None
     created_at: str | None = None
     updated_at: str | None = None
 
@@ -131,6 +133,7 @@ class ThreadRoundRead(BaseModel):
             final_summary=getattr(row, "final_summary", None),
             status=getattr(row, "status", "drafting"),
             published_github_comment_id=getattr(row, "published_github_comment_id", None),
+            published_turn=getattr(row, "published_turn", None),
             created_at=iso_utc(getattr(row, "created_at", None)),
             updated_at=iso_utc(getattr(row, "updated_at", None)),
         )

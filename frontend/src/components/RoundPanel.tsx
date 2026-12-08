@@ -142,6 +142,14 @@ export function RoundPanel({
         )}
         <span className="text-xs font-medium text-ink">Round {round.round_number}</span>
         <Badge tone={roundTone(round.status)}>{ROUND_LABEL[round.status] ?? round.status}</Badge>
+        {round.published_turn ? (
+          <span
+            className="text-[11px] text-inkMuted"
+            title="Which review pass posted this round. Shown here only — the published comment does not carry it."
+          >
+            turn {round.published_turn}
+          </span>
+        ) : null}
         {inbound ? (
           <span className="truncate text-[11px] text-inkMuted">
             {round.inbound_author ? `@${round.inbound_author} · ` : ""}

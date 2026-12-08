@@ -99,8 +99,10 @@ def activate(client, version_control_key_id=None, llm_key_id=None):
 
 
 def published_body(text: str) -> str:
-    """A published body without its phase-67 turn footer, for the tests that assert the wording."""
-    return text.split("\n\n---\n_Review turn", 1)[0]
+    """A published body without its turn stamp, for the tests that assert the wording."""
+    body = text.split("\n\n<!-- cr-turn:", 1)[0]
+    # Phase 67 wrote a visible footer; phase 69 hides the turn. Strip either so old text also works.
+    return body.split("\n\n---\n_Review turn", 1)[0]
 
 
 def accept_findings(client, review) -> dict:

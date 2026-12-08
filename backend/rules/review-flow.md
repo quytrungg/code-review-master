@@ -189,25 +189,29 @@ that is no longer in the diff. Advisory only: nothing is re-filed or published. 
 the app recorded, so a decline that was never synced is invisible — sync GitHub replies, concede the
 thread, then re-run. `NULL` means "no audit ran", which is not "nothing was declined".
 
-## A turn numbers the pass, and every published body carries it
+## A turn numbers the pass, and it stays private
 
 `code_reviews.turn_number` (phase 67) is 1 for a review the operator started and `parent.turn_number
 + 1` for anything created from a parent — a watch delta or a re-run. It is derived once, at creation,
 so deleting a middle review cannot renumber a chain.
 
-`apply_service._with_turn` stamps it at publish time on inline bodies **and** replies:
+The turn is **ours** (phase 69). It is recorded on the round, not rendered for the PR author:
+
+- `thread_rounds.published_turn` is set when a round publishes — the inline findings of a review and
+  every reply — so a query answers "which pass posted this" without reading a comment body.
+- `apply_service._with_turn` appends only a hidden marker to the published body:
 
 ```
----
-_Review turn 2_
+**Medium** — the gate reads the derived flag …
 
 <!-- cr-turn:2 review:61 -->
 ```
 
-Two rules follow. The footer is added at publish, never to the draft the reviewer approves, so what
+Two rules follow. The marker is added at publish, never to the draft the reviewer approves, so what
 they read and what is stored stay clean; and the helper is idempotent on `<!-- cr-turn:`, so an apply
-that retries cannot stack footers. Replies after the first round also name the round
-(`_Review turn 2 · round 3_`) because a reply is a different message from the finding it answers.
+that retries cannot stack markers. A **visible** footer was phase 67's mistake: it published our
+bookkeeping, which is why the turn now appears only in the app (`Turn N` in the header, `turn N` on a
+published round).
 
 ## A review can be asked not to propose fixes
 

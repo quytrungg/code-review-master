@@ -62,10 +62,10 @@ declined findings** on to have it judge the previous review's conceded findings 
 `reopen` or `unclear`, each with a reason, on a card at the top of the new review. Accepted findings
 and files that left the diff are skipped, and nothing is re-filed or published.
 
-Every review is a **turn** in its PR's chain (1 for the first, +1 for each delta or re-run), shown as a
-`Turn N` badge in the header. Comments it publishes carry that turn in a footer and a hidden
-`<!-- cr-turn:N review:ID -->` marker, so a comment on GitHub can always be traced back to the pass
-that wrote it.
+Every review is a **turn** in its PR's chain (1 for the first, +1 for each delta or re-run). It is ours,
+not the PR author's: the header shows a `Turn N` badge, each published round records
+`published_turn` (shown as `turn N` on the round in the app), and the comment body carries only an
+invisible `<!-- cr-turn:N review:ID -->` marker — nothing a reader sees.
 
 Review ingest has its own output budget (`LLM_REVIEW_MAX_TOKENS`, default `8192`) and disables reasoning on the OpenCode relay, so a reasoning model spends the call writing findings instead of deliberation.
 

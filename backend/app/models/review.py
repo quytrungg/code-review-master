@@ -266,6 +266,8 @@ class ThreadRound(Base):
         server_default=RoundStatus.DRAFTING,
     )
     published_github_comment_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Phase 69: which review turn posted this round. The visible footer is gone; this is the record.
+    published_turn: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
