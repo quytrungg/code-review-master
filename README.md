@@ -136,6 +136,8 @@ The **Skills** tab has **Evolve from review history** in its header. The dialog 
 
 **Skills → Browse** reads the library without leaving the app: pick a foundation, filter the file list, read a rule file rendered or raw, and — on the **Prompt preview** tab — paste changed paths to see exactly which files a review of them would load, which ones the character budget drops, and the merged block the model receives. Read-only; the folder stays the source of truth.
 
+**Skills → Learn from today** turns a day of published findings into rules. It collects every finding this account published today with the author's answer (accepted or declined), asks the model for the lessons those answers earn, proposes exact-match edits to the chosen foundation, and writes a suggestion file for the shared hub skill at `docs/suggestions/eh-skill-hub-code-review-<date>.md`. Applying the edits is a checkbox (off by default, backup taken); the suggestion is a file for you to review — nothing is pushed.
+
 Credentials are encrypted at rest when `CREDENTIALS_ENCRYPTION_KEY` is configured. Generate a key with:
 
 ```bash

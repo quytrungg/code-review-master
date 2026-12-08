@@ -78,6 +78,31 @@ class SkillPreviewRead(BaseModel):
     text: str = ""
 
 
+class LearnTodayRequest(BaseModel):
+    """Learn from the findings this account published today (phase 74)."""
+
+    foundation: str = "code-review"
+    model: str
+    # Apply the proposed edits to the foundation, or only report them.
+    apply: bool = False
+
+
+class LearnedEdit(BaseModel):
+    file: str
+    status: str
+
+
+class TodayLearningRead(BaseModel):
+    day: str
+    reviewed: int = 0
+    accepted: int = 0
+    declined: int = 0
+    lessons: list[dict] = Field(default_factory=list)
+    edits: list[LearnedEdit] = Field(default_factory=list)
+    suggestion_path: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
 # -------------------------------------------------------------------------- skill evolution
 
 

@@ -107,3 +107,16 @@ run by default), recorded in the phase plan — not a migration.
 - The list returns paths and sizes only; a file body is fetched on selection, and one longer than
   `MAX_BROWSER_CHARS` is truncated for the viewer rather than refused (the file on disk is untouched).
 
+
+## The daily learning pass
+
+- `POST /skills/learn-today` (phase 74) is the only place that turns review outcomes into library edits
+  on a schedule of one day. It reads today's published findings **with the author's answer** — the same
+  evidence the decline audit uses — never the whole history (that is Evolve's job).
+- It writes two things and only one of them is code: exact-match edits to the chosen foundation when
+  `apply` is true (through `apply_file_changes`, so a backup exists), and a markdown suggestion for
+  `EH-POC/eh-skill-hub` at `docs/suggestions/eh-skill-hub-code-review-<date>.md`.
+- **Never push the suggestion.** Commissioning said so explicitly: it is a file for a human to review,
+  not a pull request. The service has no git call and must not grow one.
+- The call uses `LLM_EVOLVE_MAX_TOKENS` and the OpenCode reasoning override, like Evolve — a reasoning
+  model spends the whole output budget before the JSON begins.

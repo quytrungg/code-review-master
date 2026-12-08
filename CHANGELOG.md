@@ -9,6 +9,22 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 74 — Learn from today's reviews, and leave a hub suggestion — 2026-12-07
+
+Plan: `docs/plans/phase_74_plan.md`. No migration.
+
+**Added** — Skills → **Learn from today**: `POST /api/skills/learn-today` collects today's published
+findings with the author's answer to each (accepted / declined, the same evidence the decline audit
+uses), makes one JSON call for `lessons` + exact-match `edits` + a `hub_suggestion`, and writes
+`docs/suggestions/eh-skill-hub-code-review-<date>.md`. Applying the edits is opt-in (`apply`), backed up
+by `apply_file_changes`; the suggestion file is always written and never turned into a pull request.
+
+**Note** — the call uses `LLM_EVOLVE_MAX_TOKENS` and disables reasoning on the OpenCode relay, like
+Evolve: a reasoning model otherwise spends the whole budget before the JSON starts (the first live run
+failed exactly that way).
+
+---
+
 ## Phase 73 — The audit reads the threads the review just imported — 2026-12-07
 
 Plan: `docs/plans/phase_73_plan.md`. No migration.

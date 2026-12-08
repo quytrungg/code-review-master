@@ -10,6 +10,7 @@ import {
   Layers,
   Loader2,
   RefreshCw,
+  Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { EvolveHistoryModal } from "@/components/EvolveHistoryModal";
 import { FoundationUpload } from "@/components/FoundationUpload";
+import { LearnTodayModal } from "@/components/LearnTodayModal";
 import { SkillBrowser } from "@/components/SkillBrowser";
 import { SkillEvolutionModal } from "@/components/SkillEvolutionModal";
 import { api, ApiError } from "@/services/api";
@@ -67,6 +69,8 @@ export function SkillsPage() {
   const [evolveOpen, setEvolveOpen] = useState(false);
   // Phase 68: which foundation the read-only browser is open on.
   const [browse, setBrowse] = useState<string | null>(null);
+  // Phase 74: learn from today's published findings.
+  const [learnOpen, setLearnOpen] = useState(false);
   const [analysing, setAnalysing] = useState(false);
   const [stage, setStage] = useState(0);
   const [stages, setStages] = useState<string[]>(() => evolutionStages());
@@ -249,6 +253,14 @@ export function SkillsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => setEvolveOpen(true)} disabled={loading || busy || analysing}>
             <Brain className="h-4 w-4" /> Evolve from review history
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => setLearnOpen(true)}
+            disabled={loading || busy}
+            title="Turn today's accepted and declined findings into rules, and write a hub suggestion file"
+          >
+            <Sparkles className="h-4 w-4" /> Learn from today
           </Button>
           <Button variant="secondary" onClick={() => void load()} disabled={loading || busy}>
             <RefreshCw className="h-4 w-4" /> Refresh
@@ -540,6 +552,17 @@ export function SkillsPage() {
             setFoundation(choice.foundation);
             setModel(choice.model);
             void evolve(choice.foundation, choice.model);
+          }}
+        />
+      ) : null}
+
+      {learnOpen ? (
+        <LearnTodayModal
+          foundations={data?.foundations ?? []}
+          onClose={() => setLearnOpen(false)}
+          onApplied={(message) => {
+            setNotice(message);
+            void load();
           }}
         />
       ) : null}
