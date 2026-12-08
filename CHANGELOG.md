@@ -9,6 +9,21 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 68 — Read the skill library in the app — 2026-12-07
+
+Plan: `docs/plans/phase_68_plan.md`. No migration — nothing is stored.
+
+**Added** — three read-only endpoints: `GET /api/skills/{id}/files` (path + size per rule file),
+`GET /api/skills/{id}/file?path=…` (one file's text, validated like a write and truncated past
+`MAX_BROWSER_CHARS`), and `POST /api/skills/{id}/preview` (given changed paths and optional sets, the
+files a review would load, the ones the budget drops, and the merged block). Skills → **Browse** opens
+a dialog with the file list, rendered markdown, a raw toggle, and the preview tab.
+
+**Note** — the preview calls the same `skill_loader.load_bundle` the pipeline calls, so it cannot
+disagree with a real review. Reads need no write permission, so the browser works on serverless too.
+
+---
+
 ## Phase 67 — Review turns, stamped on every published comment — 2026-12-07
 
 Plan: `docs/plans/phase_67_plan.md`. Migration `0029_review_turn` adds `code_reviews.turn_number`

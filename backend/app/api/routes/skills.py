@@ -17,7 +17,12 @@ from app.schemas.skills import (
     EvolutionFileModification,
     EvolutionHistory,
     FoundationRead,
+    SkillFileEntry,
+    SkillFileRead,
+    SkillFilesRead,
     SkillFileUploadResponse,
+    SkillPreviewRead,
+    SkillPreviewRequest,
     SessionSourceRead,
     SkillsResponse,
 )
@@ -251,4 +256,55 @@ def clone_and_apply_evolution(
             files=info.files,
         ),
         applied=applied,
+    )
+
+
+# ------------------------------------------------------------------- reading the library (phase 68)
+#
+# Read-only on purpose: the folder is the source of truth, and the ways to change it are upload, the
+# library source, and Evolve. These three endpoints only answer "what is in there" and "what would a
+# review of these paths actually load".
+
+
+@router.get("/{foundation_id}/files", response_model=SkillFilesRead)
+def list_foundation_files(foundation_id: str) -> SkillFilesRead:
+    """Every readable rule file of a foundation: path and size, no bodies."""
+    try:
+        found, rows, total = skills_service.list_foundation_files(foundation_id)
+    except SkillError as exc:
+        _raise(exc)
+    return SkillFilesRead(
+        foundation=found,
+        files=[SkillFileEntry(path=path, chars=chars) for path, chars in rows],
+        total_chars=total,
+    )
+
+
+@router.get("/{foundation_id}/file", response_model=SkillFileRead)
+def read_foundation_file(foundation_id: str, path: str) -> SkillFileRead:
+    """One rule file's text. `path` is a query parameter so nested paths stay unambiguous."""
+    try:
+        clean, content = skills_service.read_foundation_file(foundation_id, path)
+    except SkillError as exc:
+        _raise(exc)
+    return SkillFileRead(path=clean, chars=len(content), content=content)
+
+
+@router.post("/{foundation_id}/preview", response_model=SkillPreviewRead)
+def preview_foundation_bundle(
+    foundation_id: str, payload: SkillPreviewRequest
+) -> SkillPreviewRead:
+    """What a review of these changed paths would load, with any sets layered over the foundation."""
+    try:
+        bundle = skills_service.preview_foundation_bundle(
+            foundation_id, payload.paths, payload.overlays
+        )
+    except SkillError as exc:
+        _raise(exc)
+    return SkillPreviewRead(
+        included=bundle.included,
+        skipped=bundle.skipped,
+        chars=len(bundle.text),
+        budget=get_settings().skills_max_chars,
+        text=bundle.text,
     )

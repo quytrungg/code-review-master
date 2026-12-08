@@ -184,6 +184,32 @@ export interface Foundation {
   files: string[];
 }
 
+/** One rule file in the reader (phase 68); the body is fetched when it is selected. */
+export interface SkillFileEntry {
+  path: string;
+  chars: number;
+}
+
+export interface SkillFiles {
+  foundation: string;
+  files: SkillFileEntry[];
+  total_chars: number;
+}
+
+export interface SkillFile {
+  path: string;
+  chars: number;
+  content: string;
+}
+
+export interface SkillPreview {
+  included: string[];
+  skipped: string[];
+  chars: number;
+  budget: number;
+  text: string;
+}
+
 export interface SkillsResponse {
   default: string;
   uploads_enabled: boolean;

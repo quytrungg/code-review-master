@@ -126,6 +126,8 @@ The default library is a folder of markdown in the repository. **Skills → Libr
 
 The **Skills** tab has **Evolve from review history** in its header. The dialog picks the foundation and the model; the evidence is the last 30 days of review history — past reviews and the corrections you left in their comment threads. Nothing else is read, so the analysis works the same locally and on a hosted deployment. (The backend can still add a local CLI-agent folder to the prompt through `POST /api/skills/{foundation}/analyze-history` with `session_source`, but the dialog no longer offers it.) The analysis asks the model for **targeted edits** (`oldText` → `newText`) rather than a copy of every file, and it has its own output budget (`LLM_EVOLVE_MAX_TOKENS`) with reasoning disabled on the OpenCode relay, so a reasoning model cannot spend the whole answer on deliberation.
 
+**Skills → Browse** reads the library without leaving the app: pick a foundation, filter the file list, read a rule file rendered or raw, and — on the **Prompt preview** tab — paste changed paths to see exactly which files a review of them would load, which ones the character budget drops, and the merged block the model receives. Read-only; the folder stays the source of truth.
+
 Credentials are encrypted at rest when `CREDENTIALS_ENCRYPTION_KEY` is configured. Generate a key with:
 
 ```bash

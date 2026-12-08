@@ -41,7 +41,10 @@ import type {
   SkillEvolutionApplyResponse,
   SkillEvolutionCloneResponse,
   SkillEvolutionFileChange,
+  SkillFile,
+  SkillFiles,
   SkillFileUpload,
+  SkillPreview,
   SkillsResponse,
   VerdictPushback,
   VerdictPushbackResponse,
@@ -430,6 +433,21 @@ export const api = {
   listModels: () => request<ModelCatalog>("/models"),
 
   listSkills: () => request<SkillsResponse>("/skills"),
+
+  // Phase 68: read the library in the app — list, one file, and what a review of these paths loads.
+  getSkillFiles: (foundation: string) =>
+    request<SkillFiles>(`/skills/${encodeURIComponent(foundation)}/files`),
+
+  getSkillFile: (foundation: string, path: string) =>
+    request<SkillFile>(
+      `/skills/${encodeURIComponent(foundation)}/file?path=${encodeURIComponent(path)}`,
+    ),
+
+  previewSkillBundle: (foundation: string, paths: string[], overlays: string[] = []) =>
+    request<SkillPreview>(`/skills/${encodeURIComponent(foundation)}/preview`, {
+      method: "POST",
+      body: JSON.stringify({ paths, overlays }),
+    }),
 
   getSkillSource: () => request<SkillSource>("/skills/source"),
 

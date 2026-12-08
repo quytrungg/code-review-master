@@ -42,6 +42,42 @@ class SkillFileUploadResponse(BaseModel):
     bytes: int
 
 
+class SkillFileEntry(BaseModel):
+    """One rule file in the browser's list (phase 68): path plus size, never the body."""
+
+    path: str
+    chars: int
+
+
+class SkillFilesRead(BaseModel):
+    foundation: str
+    files: list[SkillFileEntry] = Field(default_factory=list)
+    total_chars: int = 0
+
+
+class SkillFileRead(BaseModel):
+    """One file's text, as the browser renders it."""
+
+    path: str
+    chars: int
+    content: str
+
+
+class SkillPreviewRequest(BaseModel):
+    """What a review of these paths would load, and which sets are layered on top."""
+
+    paths: list[str] = Field(default_factory=list)
+    overlays: list[str] = Field(default_factory=list)
+
+
+class SkillPreviewRead(BaseModel):
+    included: list[str] = Field(default_factory=list)
+    skipped: list[str] = Field(default_factory=list)
+    chars: int = 0
+    budget: int = 0
+    text: str = ""
+
+
 # -------------------------------------------------------------------------- skill evolution
 
 
