@@ -142,6 +142,12 @@ findings-only. `comparison.merge` buckets the two finding sets: same file, at mo
 apart, and either the same normalised key or the identical line — `both` is evidence, not a score.
 Apply on a comparison review is a `409`; accept and apply the primary.
 
+The one way a comparison's finding reaches the PR is `POST /{id}/comparison/adopt` (phase 75): it copies
+the named comparison threads into the **primary** as `PENDING_APPLY` threads whose `source_review_id` is
+the comparison review, deduping on `(file_path, norm_key)`. The comparison still has no publish path —
+"one review publishes" survives because the copy lives in the primary, and the primary's Apply anchors,
+summarises and posts it like any accepted finding.
+
 ## Skill sets layer over a foundation — they are not copies
 
 A foundation replaces the whole rule folder, so an addition used to mean copying all 42 files. A

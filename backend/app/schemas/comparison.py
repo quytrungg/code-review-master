@@ -54,3 +54,20 @@ class ComparisonEstimate(BaseModel):
     completion_tokens: int = 0
     estimated_cost_usd: float | None = None
     note: str
+
+
+class AdoptRequest(BaseModel):
+    """Findings from the comparison run to copy into the primary review (phase 75)."""
+
+    thread_ids: list[int] = Field(min_length=1)
+
+
+class AdoptSkipped(BaseModel):
+    thread_id: int
+    reason: str
+
+
+class AdoptResult(BaseModel):
+    primary_review_id: int
+    created: list[int] = Field(default_factory=list)
+    skipped: list[AdoptSkipped] = Field(default_factory=list)

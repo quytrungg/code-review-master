@@ -38,6 +38,10 @@ export function ComparisonPanel({ review }: { review: CodeReviewDetail }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Phase 75: findings from the other model, ticked for adoption into the primary review.
+  const [selected, setSelected] = useState<number[]>([]);
+  const [adopting, setAdopting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const isComparison = review.trigger === "comparison";
 
@@ -108,6 +112,28 @@ export function ComparisonPanel({ review }: { review: CodeReviewDetail }) {
     }
   }
 
+  async function adopt() {
+    if (!selected.length) return;
+    setAdopting(true);
+    setNotice(null);
+    try {
+      const result = await api.adoptComparison(review.id, selected);
+      const parts = [`Copied ${result.created.length} finding(s) into review #${result.primary_review_id}.`];
+      if (result.skipped.length) {
+        parts.push(`${result.skipped.length} skipped: ${result.skipped[0].reason}`);
+      }
+      parts.push("Open that review and Apply to publish.");
+      setNotice(parts.join(" "));
+      setSelected([]);
+      const refreshed = await api.getComparison(review.id);
+      setComparison(refreshed);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not copy those findings");
+    } finally {
+      setAdopting(false);
+    }
+  }
+
   if (comparison) {
     return (
       <Card>
@@ -164,16 +190,62 @@ export function ComparisonPanel({ review }: { review: CodeReviewDetail }) {
           ) : null}
           {comparison.comparison_only.length > 0 ? (
             <Bucket title={`Only review #${comparison.comparison.id}`} tone="warning">
-              {comparison.comparison_only.map((item) => (
-                <li key={item.thread_id} className="space-y-1 px-3 py-2 text-xs">
-                  <span className="font-mono text-ink">
-                    {item.file_path}:{item.line_number}
-                  </span>
-                  <p className="text-inkMuted">{item.snippet}</p>
-                </li>
-              ))}
+              {comparison.comparison_only.map((item) => {
+                const ticked = selected.includes(item.thread_id);
+                return (
+                  <li key={item.thread_id} className="flex items-start gap-2 px-3 py-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={ticked}
+                      onChange={() =>
+                        setSelected((current) =>
+                          ticked
+                            ? current.filter((value) => value !== item.thread_id)
+                            : [...current, item.thread_id],
+                        )
+                      }
+                      aria-label={`Copy ${item.file_path}:${item.line_number} into the primary review`}
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 cursor-pointer accent-accent"
+                    />
+                    <span className="min-w-0 space-y-1">
+                      <span className="font-mono text-ink">
+                        {item.file_path}:{item.line_number}
+                      </span>
+                      <span className="block text-inkMuted">{item.snippet}</span>
+                    </span>
+                  </li>
+                );
+              })}
             </Bucket>
           ) : null}
+          {comparison.comparison_only.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" onClick={() => void adopt()} disabled={!selected.length || adopting}>
+                {adopting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <GitCompareArrows className="h-3.5 w-3.5" />
+                )}
+                Copy {selected.length || ""} into review #{comparison.primary.id}
+              </Button>
+              <span className="text-[11px] text-inkMuted">
+                Ticked findings arrive pre-accepted; Apply on that review publishes them. The comparison
+                review itself never posts.
+              </span>
+            </div>
+          ) : null}
+          {notice ? (
+            <p className="rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-[11px] text-ink">
+              {notice}{" "}
+              <Link
+                to={`/reviews/${comparison.primary.id}`}
+                className="font-medium text-accent hover:text-accentStrong"
+              >
+                Open review #{comparison.primary.id}
+              </Link>
+            </p>
+          ) : null}
+          {error ? <p className="text-[11px] text-danger">{error}</p> : null}
         </CardBody>
       </Card>
     );

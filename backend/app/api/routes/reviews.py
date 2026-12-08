@@ -10,8 +10,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import CurrentUser, get_db
 from app.db.init_db import mark_stale_running_reviews
 from app.db.session import SessionLocal
-from app.models.review import CodeReview
+from app.models.review import CodeReview, ReviewStatus
 from app.schemas.comparison import (
+    AdoptRequest,
+    AdoptResult,
+    AdoptSkipped,
     CompareRequest,
     ComparisonEstimate,
     ComparisonItem,
@@ -453,6 +456,34 @@ def read_comparison(
         primary_only=[ComparisonItem(**item) for item in merged["primary_only"]],
         comparison_only=[ComparisonItem(**item) for item in merged["comparison_only"]],
         line_tolerance=merged["line_tolerance"],
+    )
+
+
+@router.post("/{review_id}/comparison/adopt", response_model=AdoptResult)
+def adopt_comparison_findings(
+    review_id: int,
+    payload: AdoptRequest,
+    user: CurrentUser,
+    db: Session = Depends(get_db),
+) -> AdoptResult:
+    """Copy findings the comparison run raised into the primary review (phase 75).
+
+    The comparison review never publishes; this is how its findings reach the pull request — by being
+    adopted into the primary review, pre-accepted, so one Apply publishes everything. Copying from either
+    side of the pair lands in the primary, and a finding the primary already has is skipped, not doubled.
+    """
+    review = _owned_review(db, user.id, review_id)
+    pair = _comparison_pair(db, user.id, review)
+    if pair.primary.status == ReviewStatus.RUNNING:
+        raise HTTPException(
+            status_code=409,
+            detail="The primary review is still running; wait for it before adopting findings.",
+        )
+    created, skipped = comparison.adopt(db, pair, payload.thread_ids)
+    return AdoptResult(
+        primary_review_id=pair.primary.id,
+        created=created,
+        skipped=[AdoptSkipped(**item) for item in skipped],
     )
 
 

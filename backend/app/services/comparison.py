@@ -18,7 +18,11 @@ from app.models.review import (
     CodeReview,
     MessageRole,
     ReviewThread,
+    RoundStatus,
+    ThreadMessage,
     ThreadOrigin,
+    ThreadRound,
+    ThreadStatus,
 )
 from app.models.watch import ReviewTrigger
 from app.services import analytics, llm_service
@@ -83,6 +87,91 @@ def _findings(review: CodeReview) -> list[ReviewThread]:
         for thread in review.threads
         if thread.origin in (ThreadOrigin.AI_GENERATED, ThreadOrigin.CHECK)
     ]
+
+
+def adopt(
+    db: Session, pair: ComparisonPair, thread_ids: list[int]
+) -> tuple[list[int], list[dict]]:
+    """Copy findings from the comparison run into the primary review (phase 75).
+
+    The comparison review stays read-only — it never publishes. What the operator can do is take a
+    finding it raised that the primary run missed and put it *in* the primary review, pre-accepted, so a
+    single Apply publishes both models' work from one place. That keeps the invariant "one review
+    publishes" while removing the reason to copy a comment by hand.
+
+    Returns `(created_thread_ids, skipped)`; `skipped` carries the reason for each id that did not land.
+    """
+    primary = pair.primary
+    comparison = pair.comparison
+    wanted = [int(value) for value in thread_ids]
+    by_id = {thread.id: thread for thread in comparison.threads}
+
+    existing = {
+        (thread.file_path, thread.norm_key)
+        for thread in primary.threads
+        if thread.norm_key
+    }
+    created: list[int] = []
+    skipped: list[dict] = []
+
+    for thread_id in wanted:
+        source = by_id.get(thread_id)
+        if source is None:
+            skipped.append({"thread_id": thread_id, "reason": "That finding is not from the comparison run."})
+            continue
+        text = next(
+            (
+                message.content
+                for message in source.messages
+                if message.role == MessageRole.ASSISTANT and (message.content or "").strip()
+            ),
+            "",
+        ).strip()
+        if not text:
+            skipped.append({"thread_id": thread_id, "reason": "That finding has no text to publish."})
+            continue
+        key = source.norm_key or normalise(text)
+        if (source.file_path, key) in existing:
+            skipped.append(
+                {"thread_id": thread_id, "reason": "The primary review already has this finding."}
+            )
+            continue
+
+        thread = ReviewThread(
+            review_id=primary.id,
+            file_path=source.file_path,
+            line_number=source.line_number,
+            diff_hunk=source.diff_hunk,
+            side=source.side,
+            origin=ThreadOrigin.AI_GENERATED,
+            # Provenance: which review raised it, so the card can say "from the comparison run".
+            source_review_id=comparison.id,
+            source_turn=getattr(comparison, "turn_number", 1),
+            current_round=1,
+            thread_status=ThreadStatus.ACTIVE,
+            norm_key=key,
+        )
+        thread.messages.append(
+            ThreadMessage(role=MessageRole.ASSISTANT, content=text, round_number=1)
+        )
+        # Pre-accepted: the operator chose it, so it needs Apply, not another round of acceptance.
+        thread.rounds.append(
+            ThreadRound(
+                round_number=1,
+                status=RoundStatus.PENDING_APPLY,
+                final_summary=text,
+            )
+        )
+        db.add(thread)
+        db.flush()
+        existing.add((source.file_path, key))
+        created.append(thread.id)
+
+    if created:
+        primary.status = "in_discussion"
+        db.commit()
+        db.refresh(primary)
+    return created, skipped
 
 
 def merge(primary: CodeReview, comparison: CodeReview) -> dict:

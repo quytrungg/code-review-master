@@ -2,6 +2,7 @@ import type {
   AnalyticsResponse,
   AppSettings,
   ApplyResponse,
+  AdoptResult,
   AuthUser,
   CachedPR,
   ClaudeOAuthStart,
@@ -430,6 +431,13 @@ export const api = {
 
   getComparison: (reviewId: number) =>
     request<ComparisonRead>(`/reviews/${reviewId}/comparison`),
+
+  // Phase 75: copy findings from the comparison run into the primary review, pre-accepted.
+  adoptComparison: (reviewId: number, threadIds: number[]) =>
+    request<AdoptResult>(`/reviews/${reviewId}/comparison/adopt`, {
+      method: "POST",
+      body: JSON.stringify({ thread_ids: threadIds }),
+    }),
 
   listModels: () => request<ModelCatalog>("/models"),
 
