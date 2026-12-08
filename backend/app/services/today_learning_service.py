@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy import select
@@ -37,6 +37,7 @@ from app.services import (
     decline_audit_service,
     keys_service,
     llm_service,
+    outcome_service,
     prompts,
     skill_analyzer_service,
     skill_loader,
@@ -47,10 +48,13 @@ from app.services.llm_service import LLMError
 
 logger = logging.getLogger(__name__)
 
-# A day of findings is small; this only stops a pathological history from building a huge prompt.
-MAX_FINDINGS = 60
+# A day of findings is small; this only stops a pathological history from building a huge prompt. Declines
+# sort first, so the cap never drops the lessons that matter.
+MAX_FINDINGS = 80
 MAX_LESSONS = 8
 MAX_EDITS = 5
+# Answers keep arriving for days, so the scan reaches back far enough to find them.
+WINDOW_DAYS = 7
 SUGGESTION_DIR = Path("docs") / "suggestions"
 
 
@@ -69,8 +73,10 @@ class TodayLearning:
     reviewed: int = 0
     accepted: int = 0
     declined: int = 0
+    unanswered: int = 0
     lessons: list[dict] = field(default_factory=list)
     edits: list[dict] = field(default_factory=list)
+    verdicts: list[dict] = field(default_factory=list)
     suggestion_path: str | None = None
     warnings: list[str] = field(default_factory=list)
 
@@ -101,20 +107,54 @@ def _published(thread: ReviewThread) -> bool:
     return any(round_row.status == RoundStatus.PUBLISHED for round_row in thread.rounds)
 
 
-def collect(db: Session, user_id: int, *, since: datetime | None = None) -> list[dict]:
-    """Today's published findings, each with the author's answer when there is one.
+async def collect(
+    db: Session, user_id: int, *, since: datetime | None = None
+) -> tuple[list[dict], list[str]]:
+    """Everything that came back on our findings today, and the findings nobody answered.
 
-    Accepted and declined are read the same way the decline audit reads a decline: a drop, a conceded
-    round, or an author reply on the comment that we never answered.
+    The day's lessons are the *answers*, wherever the comment was raised: a "Declined. Rows call
+    preventDefault…" posted this morning on a comment from last week is today's correction. So the window
+    scans the pull requests we have reviewed in the last `WINDOW_DAYS` and keeps the answers that arrived
+    today; findings published today with no answer are counted as `unanswered` rather than silently
+    promoted to accepted.
     """
+    day = since or day_start()
+    reviews = list(
+        db.scalars(
+            select(CodeReview).where(
+                CodeReview.user_id == user_id,
+                CodeReview.created_at >= day - timedelta(days=WINDOW_DAYS),
+            )
+        ).all()
+    )
+    answers, threads, warnings = await outcome_service.collect(db, user_id, reviews, since=day)
     rows: list[dict] = []
-    reviews = db.scalars(
-        select(CodeReview).where(
-            CodeReview.user_id == user_id, CodeReview.created_at >= (since or day_start())
+    answered_roots: set[int] = set()
+
+    for root, verdict in answers.items():
+        thread = threads.get(root)
+        if thread is None:
+            continue
+        finding = _finding_text(thread)
+        if not finding:
+            continue
+        answered_roots.add(root)
+        rows.append(
+            {
+                "root_id": root,
+                "review_id": thread.review_id,
+                "file_path": thread.file_path,
+                "line_number": thread.line_number,
+                "finding": finding[:800],
+                "outcome": verdict.verdict,
+                "answer": verdict.reason[:500],
+                "author": verdict.author,
+            }
         )
-    ).all()
+
     for review in reviews:
-        evidence = decline_audit_service.evidence_from_imports(review)
+        if review.created_at < day:
+            continue
         for thread in sorted(review.threads, key=lambda item: (item.file_path, item.line_number)):
             if thread.origin not in (ThreadOrigin.AI_GENERATED, ThreadOrigin.PRIOR_REVIEW):
                 continue
@@ -124,21 +164,29 @@ def collect(db: Session, user_id: int, *, since: datetime | None = None) -> list
             if not finding:
                 continue
             root = getattr(thread, "github_root_comment_id", None)
-            answer = evidence.get(int(root)) if root else None
-            declined = bool(thread.dropped) or decline_audit_service._conceded(thread) or bool(answer)
+            if root and int(root) in answered_roots:
+                continue
+            if root and int(root) in answers:
+                continue
+            local = bool(thread.dropped) or decline_audit_service._conceded(thread)
             rows.append(
                 {
+                    "root_id": int(root) if root else None,
                     "review_id": review.id,
                     "file_path": thread.file_path,
                     "line_number": thread.line_number,
                     "finding": finding[:800],
-                    "outcome": "declined" if declined else "accepted",
-                    "answer": (answer or "")[:500],
+                    "outcome": "declined" if local else "unanswered",
+                    "answer": "Dropped in the app before publishing." if thread.dropped else (
+                        "We conceded the point in a later round." if local else ""
+                    ),
+                    "author": "",
                 }
             )
-            if len(rows) >= MAX_FINDINGS:
-                return rows
-    return rows
+
+    order = {"declined": 0, "accepted": 1, "unclear": 2, "unanswered": 3}
+    rows.sort(key=lambda row: (order.get(row["outcome"], 9), row["file_path"], row["line_number"]))
+    return rows, warnings
 
 
 def _suggestion_file(day: str) -> Path:
@@ -206,12 +254,25 @@ async def learn(
     day = since.date().isoformat()
     learning = TodayLearning(day=day)
 
-    findings = collect(db, user_id, since=since)
+    findings, warnings = await collect(db, user_id, since=since)
+    learning.warnings.extend(warnings)
     if not findings:
         raise LearningError("Nothing published today to learn from.", 409)
     learning.reviewed = len(findings)
     learning.accepted = sum(1 for row in findings if row["outcome"] == "accepted")
     learning.declined = sum(1 for row in findings if row["outcome"] == "declined")
+    learning.unanswered = sum(1 for row in findings if row["outcome"] == "unanswered")
+    learning.verdicts = [
+        {
+            "file_path": row["file_path"],
+            "line_number": row["line_number"],
+            "outcome": row["outcome"],
+            "answer": row["answer"],
+        }
+        for row in findings
+        if row["outcome"] in ("declined", "accepted") and row["answer"]
+    ][:12]
+    findings = findings[:MAX_FINDINGS]
 
     try:
         model = llm_service.parse_model_id(model_id)

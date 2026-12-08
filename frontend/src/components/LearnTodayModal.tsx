@@ -78,7 +78,7 @@ export function LearnTodayModal({
   return (
     <Modal
       title="Learn from today's reviews"
-      description="Every finding you published today, with the author's answer, turned into rules — plus a suggestion file for the shared hub skill."
+      description="What reviewers said on your published findings today — accepted, declined with the reason, or no reply — turned into rules, plus a suggestion file for the shared hub skill."
       width="max-w-3xl"
       onClose={onClose}
       footer={
@@ -162,10 +162,39 @@ export function LearnTodayModal({
           <div className="space-y-3 rounded-xl border border-border bg-canvas/40 p-3">
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge tone="neutral">{result.day}</Badge>
-              <Badge tone="accent">{result.reviewed} reviewed</Badge>
+              <Badge tone="accent">{result.reviewed} findings</Badge>
               <Badge tone="success">{result.accepted} accepted</Badge>
               <Badge tone={result.declined ? "warning" : "neutral"}>{result.declined} declined</Badge>
+              {result.unanswered ? <Badge tone="neutral">{result.unanswered} no reply</Badge> : null}
             </div>
+
+            <p className="text-[11px] text-inkMuted">
+              Each count is the reviewer&apos;s own answer on the pull request — a decline is a
+              <code> Declined. </code>reply with its reason, not a silence.
+            </p>
+
+            {result.verdicts.length ? (
+              <div className="space-y-1">
+                <p className="text-[11px] font-medium text-ink">What they said</p>
+                <ul className="space-y-0.5 text-[11px] text-inkMuted">
+                  {result.verdicts.map((verdict) => (
+                    <li key={`${verdict.file_path}:${verdict.line_number}:${verdict.outcome}`}>
+                      <span
+                        className={
+                          verdict.outcome === "declined" ? "text-warning" : "text-success"
+                        }
+                      >
+                        {verdict.outcome}
+                      </span>{" "}
+                      <span className="font-mono text-ink">
+                        {verdict.file_path}:{verdict.line_number}
+                      </span>{" "}
+                      — {verdict.answer}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
 
             {result.lessons.length ? (
               <div className="space-y-1">

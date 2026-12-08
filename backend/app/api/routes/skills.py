@@ -18,6 +18,7 @@ from app.schemas.skills import (
     EvolutionHistory,
     FoundationRead,
     LearnTodayRequest,
+    LearnedVerdict,
     SkillFileEntry,
     SkillFileRead,
     SkillFilesRead,
@@ -319,12 +320,13 @@ async def learn_from_today(
     user: CurrentUser,
     db: Session = Depends(get_db),
 ) -> TodayLearningRead:
-    """Learn from the findings this account published today, and leave a hub suggestion (phase 74).
+    """Learn from what came back on this account's published findings today, and leave a hub suggestion
+    (phase 74/76).
 
-    One model call over today's accepted and declined findings: the lessons come back with the evidence
-    that earned them, the edits are applied to the chosen foundation only when `apply` is true (after a
-    backup), and the hub suggestion is always written to `docs/suggestions/` — a file for a human, never
-    a pull request.
+    One model call over the day's answers — the reviewer's own "Accepted."/"Declined." reply with its
+    reason, read from the pull request — so the lessons come back with the evidence that earned them. The
+    edits are applied to the chosen foundation only when `apply` is true (after a backup), and the hub
+    suggestion is always written to `docs/suggestions/` — a file for a human, never a pull request.
     """
     try:
         learning = await today_learning_service.learn(
@@ -343,8 +345,10 @@ async def learn_from_today(
         reviewed=learning.reviewed,
         accepted=learning.accepted,
         declined=learning.declined,
+        unanswered=learning.unanswered,
         lessons=learning.lessons,
         edits=[{"file": item["file"], "status": item["status"]} for item in learning.edits],
+        verdicts=[LearnedVerdict(**item) for item in learning.verdicts],
         suggestion_path=learning.suggestion_path,
         warnings=learning.warnings,
     )
