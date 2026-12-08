@@ -6,7 +6,7 @@ export type InboxStatusFilter = "needs_review" | "reviewed";
 export type CachedPRInvolvement = "reviewer" | "assignee" | "author";
 export type QuickReviewEvent = ReviewVerdict;
 export type MessageRole = "assistant" | "user" | "system";
-export type ThreadOrigin = "AI_GENERATED" | "GITHUB_EXISTING" | "CHECK";
+export type ThreadOrigin = "AI_GENERATED" | "GITHUB_EXISTING" | "CHECK" | "PRIOR_REVIEW";
 export type ThreadStatus = "active" | "needs_response" | "applied" | "resolved";
 export type RoundStatus = "drafting" | "pending_apply" | "published" | "resolved_no_reply";
 
@@ -163,6 +163,9 @@ export interface ReviewThread {
   ordinal: number;
   origin: ThreadOrigin;
   github_root_comment_id: number | null;
+  /** Phase 71: a prior-review comment names the review and turn that published it. */
+  source_review_id: number | null;
+  source_turn: number | null;
   original_author: string | null;
   current_round: number;
   thread_status: ThreadStatus;

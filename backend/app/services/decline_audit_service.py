@@ -23,6 +23,7 @@ from app.models.review import (
     MessageRole,
     ReviewThread,
     RoundStatus,
+    ThreadOrigin,
     ThreadStatus,
 )
 from app.services import keys_service, llm_service, prompts, skill_loader, skills_service
@@ -61,19 +62,61 @@ def _conceded(thread: ReviewThread) -> bool:
     return thread.thread_status == ThreadStatus.RESOLVED and _has_inbound(thread)
 
 
-def declined_threads(source: CodeReview) -> list[ReviewThread]:
+def evidence_from_imports(review: CodeReview) -> dict[int, str]:
+    """Author replies the *new* review just imported, keyed by root comment id (phase 71).
+
+    A published finding lives on the pull request, and its decline is a reply there. The parent review
+    only knows that reply if somebody synced it; the re-run imported the whole conversation a moment
+    ago, so its own import is the better record. A thread whose last external message is not from the
+    comment's author is a finding we never answered — a decline.
+    """
+    evidence: dict[int, str] = {}
+    for thread in review.threads:
+        root = getattr(thread, "github_root_comment_id", None)
+        if not root:
+            continue
+        author = getattr(thread, "original_author", None) or ""
+        external = [message for message in thread.messages if getattr(message, "is_external", False)]
+        if not external:
+            continue
+        last = external[-1]
+        if (last.author or "") != author:
+            evidence[int(root)] = last.content or ""
+    return evidence
+
+
+def _candidates(source: CodeReview, review: CodeReview) -> list[ReviewThread]:
+    """Threads worth considering: the source's own, plus prior turns this review imported (phase 71)."""
+    rows: list[ReviewThread] = list(source.threads)
+    for thread in review.threads:
+        if getattr(thread, "origin", None) != ThreadOrigin.PRIOR_REVIEW:
+            continue
+        if getattr(thread, "source_review_id", None) == source.id:
+            continue
+        rows.append(thread)
+    return rows
+
+
+def declined_threads(
+    source: CodeReview, evidence: dict[int, str] | None = None
+) -> list[ReviewThread]:
     """The findings of `source` that were declined, in a stable order.
 
-    "Declined" is about the exchange, not about the first comment: a finding we published and then
-    conceded when the author pushed back *is* a decline, and it is the one worth auditing. What is
-    skipped is a finding nobody argued with (published, no reply) and one we are still arguing (a
-    published reply came after their pushback).
+    A finding counts as declined when:
+    - the operator dropped it;
+    - the author pushed back and it closed with no reply (or resolved after their reply);
+    - the comment on the pull request has an author reply we never answered — `evidence`, keyed by root
+      comment id, which is how a decline the source never synced is still audited.
+
+    Skipped: a finding nobody argued with, and one we answered after their pushback.
     """
+    evidence = evidence or {}
     collected: list[ReviewThread] = []
     for thread in sorted(source.threads, key=lambda item: (item.file_path, item.line_number)):
-        if not _has_inbound(thread) and not thread.dropped:
-            continue  # nobody declined it: accepted, or simply not decided yet
+        root = getattr(thread, "github_root_comment_id", None)
         if thread.dropped or _conceded(thread):
+            collected.append(thread)
+        elif root and int(root) in evidence:
             collected.append(thread)
     return collected
 
@@ -86,6 +129,10 @@ def _excerpt(text: str | None, limit: int = MAX_FINDING_CHARS) -> str:
 def _finding_text(thread: ReviewThread) -> str:
     for message in thread.messages:
         if message.role == MessageRole.ASSISTANT and message.content:
+            return _excerpt(message.content)
+    # A prior-review thread was written by us, so its own text is the finding.
+    for message in thread.messages:
+        if message.content:
             return _excerpt(message.content)
     return _excerpt(thread.summary)
 
@@ -101,21 +148,50 @@ def _decline_evidence(thread: ReviewThread) -> str:
     return _excerpt(thread.summary)
 
 
-def _entries(source: CodeReview, paths: set[str]) -> list[dict]:
+def _entries(
+    source: CodeReview,
+    review: CodeReview,
+    paths: set[str],
+    evidence: dict[int, str] | None = None,
+) -> list[dict]:
+    evidence = evidence or {}
+    seen_roots: set[int] = set()
     entries: list[dict] = []
-    for thread in declined_threads(source):
+    for thread in _candidates(source, review):
         if thread.file_path not in paths:
             # Outdated: the file is not in the new diff at all, so no model can judge it honestly.
             continue
+        root = getattr(thread, "github_root_comment_id", None)
+        root_id = int(root) if root else None
+        if root_id is not None and root_id in seen_roots:
+            continue
+        declined = (
+            thread.dropped
+            or _conceded(thread)
+            or (root_id is not None and root_id in evidence)
+        )
+        if not declined:
+            continue
+        if root_id is not None:
+            seen_roots.add(root_id)
         entries.append(
             {
                 "thread_id": thread.id,
                 "file_path": thread.file_path,
                 "line_number": thread.line_number,
                 "finding": _finding_text(thread),
-                "decline_evidence": _decline_evidence(thread),
-                # Phase 67: which pass the finding under audit came from.
-                "source_turn": int(getattr(source, "turn_number", 1) or 1),
+                # Prefer what the author actually wrote on the PR over a summary of it.
+                "decline_evidence": (
+                    _excerpt(evidence.get(root_id))
+                    if root_id is not None and root_id in evidence
+                    else _decline_evidence(thread)
+                ),
+                # Phase 67/71: which pass the finding under audit came from.
+                "source_turn": int(
+                    getattr(thread, "source_turn", None)
+                    or getattr(source, "turn_number", 1)
+                    or 1
+                ),
             }
         )
         if len(entries) >= MAX_AUDITED:
@@ -167,7 +243,9 @@ async def audit(db: Session, review: CodeReview, *, files) -> str | None:
         logger.info("Decline audit skipped: source review %s is gone", parent_id)
         return None
 
-    entries = _entries(source, {file.path for file in files})
+    entries = _entries(
+        source, review, {file.path for file in files}, evidence_from_imports(review)
+    )
     if not entries:
         logger.info("Decline audit for review %s: nothing declined to re-check", review.id)
         return None

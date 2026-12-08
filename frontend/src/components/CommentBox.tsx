@@ -118,6 +118,8 @@ export function CommentBox({
     : [];
   const isGithub = thread.origin === "GITHUB_EXISTING";
   const isCheck = thread.origin === "CHECK";
+  // Phase 71: our own comment from an earlier turn, imported back with the pull request.
+  const isPrior = thread.origin === "PRIOR_REVIEW";
 
   function handleDraftChange(event: React.ChangeEvent<HTMLTextAreaElement>) {
     const value = event.target.value;
@@ -301,12 +303,16 @@ export function CommentBox({
       )}
     >
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
-        <Badge tone={isGithub ? "neutral" : isCheck ? "warning" : "accent"}>
+        <Badge tone={isGithub || isPrior ? "neutral" : isCheck ? "warning" : "accent"}>
           {isGithub
             ? "🐙 GitHub Discussion"
             : isCheck
               ? "🛡 Deterministic check"
-              : "🤖 AI Finding"}{" "}
+              : isPrior
+                ? `🔁 Previous review${thread.source_review_id ? ` #${thread.source_review_id}` : ""}${
+                    thread.source_turn ? ` · turn ${thread.source_turn}` : ""
+                  }`
+                : "🤖 AI Finding"}{" "}
           #{displayOrdinal}
         </Badge>
         <span className="truncate font-mono text-xs text-inkMuted" title={thread.file_path}>

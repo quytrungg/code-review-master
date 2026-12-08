@@ -386,15 +386,21 @@ export function ReviewDetailPage() {
   }
 
   const threads = review.threads;
-  const aiCount = threads.filter((thread) => thread.origin !== "GITHUB_EXISTING").length;
+  // Phase 71: a prior turn's published comment is not this review's finding, so it gets its own tab.
+  const isPrior = (thread: CodeReviewDetail["threads"][number]) => thread.origin === "PRIOR_REVIEW";
+  const aiCount = threads.filter(
+    (thread) => thread.origin !== "GITHUB_EXISTING" && !isPrior(thread),
+  ).length;
   const counts: FilterCounts = {
     all: threads.length,
     ai: aiCount,
+    prior: threads.filter(isPrior).length,
     github: threads.filter((thread) => thread.origin === "GITHUB_EXISTING").length,
     needs: threads.filter((thread) => thread.thread_status === "needs_response").length,
   };
   const visibleThreads = threads.filter((thread) => {
-    if (filter === "ai") return thread.origin !== "GITHUB_EXISTING";
+    if (filter === "ai") return thread.origin !== "GITHUB_EXISTING" && !isPrior(thread);
+    if (filter === "prior") return isPrior(thread);
     if (filter === "github") return thread.origin === "GITHUB_EXISTING";
     if (filter === "needs") return thread.thread_status === "needs_response";
     return true;
