@@ -297,3 +297,79 @@ def test_the_audit_uses_one_call_per_batch_and_keeps_every_row(monkeypatch):
     assert len(rows) == 25
     assert len(prompts_seen) == 2  # 20 + 5
     assert {row["outcome"] for row in rows} == {"correct"}
+
+
+def test_the_audit_refreshes_the_threads_ingest_added(monkeypatch):
+    """Phase 73: `review.threads` is stale during ingest unless the audit flushes and expires it."""
+    from types import SimpleNamespace
+
+    from app.services import keys_service, llm_service
+
+    published = _thread(line=5, status=ThreadStatus.APPLIED)
+    published.id = 1
+    published.github_root_comment_id = 501
+    published.messages.append(ThreadMessage(role=MessageRole.ASSISTANT, content="a finding"))
+    published.rounds.append(_round(1, RoundStatus.PUBLISHED))
+    source = _source([published])
+
+    imported = _thread(line=5)
+    imported.github_root_comment_id = 501
+    imported.original_author = "duydoquoc"
+    imported.messages.append(
+        ThreadMessage(role=MessageRole.USER, content="a finding", is_external=True, author="duydoquoc")
+    )
+    imported.messages.append(
+        ThreadMessage(
+            role=MessageRole.USER,
+            content="Declined. Covered by the spec.",
+            is_external=True,
+            author="author",
+        )
+    )
+
+    class _DB:
+        """A session whose relationship is stale until `expire` re-reads it."""
+
+        def get(self, _model, _key):
+            return source
+
+        def flush(self):
+            return None
+
+        def expire(self, obj, _names):
+            obj.threads = [imported]
+
+    review = SimpleNamespace(
+        id=9,
+        parent_review_id=1,
+        user_id=1,
+        model_used="ollama-local:llama3",
+        skill_foundation="code-review",
+        threads=[],
+        skill_overlays=None,
+    )
+
+    async def fake_credentials(_db, _user_id, _provider):
+        return object()
+
+    async def fake_generate(_credentials, _model, _system, user_prompt, **_kwargs):
+        ids = [int(value) for value in __import__("re").findall(r"## thread (\d+)", user_prompt)]
+        payload = {
+            "assessments": [
+                {"thread_id": thread_id, "outcome": "correct", "reason": "covered by spec"}
+                for thread_id in ids
+            ]
+        }
+        return SimpleNamespace(text=json.dumps(payload))
+
+    monkeypatch.setattr(keys_service, "credentials_for_provider", fake_credentials)
+    monkeypatch.setattr(llm_service, "generate", fake_generate)
+
+    files = [SimpleNamespace(path="src/a.tsx")]
+    result = asyncio.run(
+        decline_audit_service.audit(cast(Session, _DB()), cast(CodeReview, review), files=files)
+    )
+
+    assert result is not None
+    rows = json.loads(result)
+    assert rows[0]["decline_evidence"] == "Declined. Covered by the spec."

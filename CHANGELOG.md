@@ -9,6 +9,21 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 73 — The audit reads the threads the review just imported — 2026-12-07
+
+Plan: `docs/plans/phase_73_plan.md`. No migration.
+
+**Fixed** — the decline audit still reported "nothing declined" on a real re-run: `execute()` attaches
+imported threads with `db.add(thread)` and never appends them to `review.threads`, so the evidence lookup
+read a stale, empty collection and found no author replies. `audit()` now flushes and expires
+`review.threads` first. Verified on review 163: **8 rows** stored where it previously wrote `NULL`, all
+`correct` with reasons.
+
+**Note** — this was invisible to the phase-71 tests because they built objects directly and never
+exercised the session's identity map; the new test simulates the stale relationship.
+
+---
+
 ## Phase 72 — Audit every decline, in as many calls as it takes — 2026-12-07
 
 Plan: `docs/plans/phase_72_plan.md`. No migration.
