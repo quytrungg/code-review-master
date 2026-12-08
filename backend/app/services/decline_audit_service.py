@@ -32,8 +32,12 @@ from app.services.llm_service import LLMError
 
 logger = logging.getLogger(__name__)
 
-# One call carries the whole audit: more than this and the prompt crowds out the code it is judging.
-MAX_AUDITED = 20
+# One call carries this many findings: the prompt stays a fraction of the budget, and a PR with more
+# declines than this is audited in several calls rather than capped (phase 72).
+AUDIT_BATCH = 20
+# A ceiling that only exists so a pathological PR cannot spend without limit; it is a guard, not a
+# design limit, and the log says when it bites.
+MAX_AUDITED = 200
 # Findings longer than this are excerpted rather than skipped — the anchor is what matters.
 MAX_FINDING_CHARS = 700
 
@@ -195,8 +199,19 @@ def _entries(
             }
         )
         if len(entries) >= MAX_AUDITED:
+            logger.warning(
+                "Decline audit for review %s is capped at %d finding(s); %d declined in total.",
+                getattr(review, "id", "?"),
+                MAX_AUDITED,
+                len(_candidates(source, review)),
+            )
             break
     return entries
+
+
+def _batches(entries: list[dict], size: int) -> list[list[dict]]:
+    """Split the audit into prompt-sized calls (phase 72)."""
+    return [entries[index : index + size] for index in range(0, len(entries), size)]
 
 
 def _merge(entries: list[dict], document) -> list[dict]:
@@ -267,26 +282,37 @@ async def audit(db: Session, review: CodeReview, *, files) -> str | None:
         bundle = skill_loader.load_bundle(language_hints([entry["file_path"] for entry in entries]))
 
     system_prompt = prompts.build_discussion_system_prompt(bundle.text)
-    user_prompt = prompts.build_decline_audit_prompt(entries)
 
-    try:
-        outcome = await llm_service.generate(
-            credentials,
-            model,
-            system_prompt,
-            user_prompt,
-            json_mode=True,
-            purpose=LLMPurpose.VERDICT,
-            review_id=review.id,
-        )
-    except (LLMError, keys_service.KeyError) as exc:
-        logger.info("Decline audit call failed for review %s: %s", review.id, exc)
-        return None
+    rows: list[dict] = []
+    batches = _batches(entries, AUDIT_BATCH)
+    for number, batch in enumerate(batches, start=1):
+        try:
+            outcome = await llm_service.generate(
+                credentials,
+                model,
+                system_prompt,
+                prompts.build_decline_audit_prompt(batch),
+                json_mode=True,
+                purpose=LLMPurpose.VERDICT,
+                review_id=review.id,
+            )
+        except (LLMError, keys_service.KeyError) as exc:
+            # One batch failing must not throw away the ones already answered.
+            logger.info(
+                "Decline audit batch %d/%d failed for review %s: %s",
+                number,
+                len(batches),
+                review.id,
+                exc,
+            )
+            continue
+        rows.extend(_merge(batch, llm_service.extract_json_document(outcome.text)))
 
-    document = llm_service.extract_json_document(outcome.text)
-    rows = _merge(entries, document)
-    if not any(row["outcome"] != OUTCOME_UNCLEAR for row in rows):
+    if not rows or not any(row["outcome"] != OUTCOME_UNCLEAR for row in rows):
         # Every answer unusable: record nothing rather than a list of "unclear" that reads as a result.
         logger.warning("Decline audit for review %s produced no usable assessment", review.id)
         return None
+    logger.info(
+        "Decline audit for review %s: %d finding(s) in %d call(s)", review.id, len(rows), len(batches)
+    )
     return json.dumps(rows)

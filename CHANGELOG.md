@@ -9,6 +9,17 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 72 — Audit every decline, in as many calls as it takes — 2026-12-07
+
+Plan: `docs/plans/phase_72_plan.md`. No migration.
+
+**Changed** — the decline audit no longer stops at 20 findings. `AUDIT_BATCH = 20` is the per-call size
+and the audit loops over the batches, so a review with 29 declines makes two calls and stores 29 rows.
+`MAX_AUDITED` is now a 200-finding guard that logs when it bites, not a design limit. A failed batch is
+skipped and the successful ones are kept, so one bad call no longer costs the whole audit.
+
+---
+
 ## Phase 71 — Prior-review threads, and declines that only exist on the PR — 2026-12-07
 
 Plan: `docs/plans/phase_71_plan.md`. Migration `0031_thread_provenance` adds

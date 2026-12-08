@@ -6,6 +6,7 @@ only findings that were actually declined — never a published one, never one w
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import cast
 
@@ -222,3 +223,77 @@ def test_the_audit_result_lands_on_the_new_review(client, monkeypatch):
     assert response.status_code == 202, response.text
     detail = client.get(f"/api/reviews/{response.json()['id']}").json()
     assert detail["decline_audit"][0]["outcome"] == "reopen"
+
+
+def test_entries_are_not_capped_at_one_prompt():
+    """Phase 72: more declines than a batch are all collected, not truncated to 20."""
+    threads = []
+    for index in range(1, 26):
+        thread = _thread(line=index, dropped=True)
+        thread.id = index
+        thread.messages.append(
+            ThreadMessage(role=MessageRole.ASSISTANT, content=f"finding {index}")
+        )
+        threads.append(thread)
+
+    entries = decline_audit_service._entries(_source(threads), _source([]), {"src/a.tsx"})
+
+    assert len(entries) == 25
+
+
+def test_the_audit_uses_one_call_per_batch_and_keeps_every_row(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services import keys_service, llm_service
+
+    threads = []
+    for index in range(1, 26):
+        thread = _thread(line=index, dropped=True)
+        thread.id = index
+        thread.messages.append(
+            ThreadMessage(role=MessageRole.ASSISTANT, content=f"finding {index}")
+        )
+        threads.append(thread)
+    source = _source(threads)
+
+    class _DB:
+        def get(self, _model, _key):
+            return source
+
+    review = SimpleNamespace(
+        id=9,
+        parent_review_id=1,
+        user_id=1,
+        model_used="ollama-local:llama3",
+        skill_foundation="code-review",
+        threads=[],
+        skill_overlays=None,
+    )
+
+    prompts_seen: list[str] = []
+
+    async def fake_credentials(_db, _user_id, _provider):
+        return object()
+
+    async def fake_generate(_credentials, _model, _system, user_prompt, **_kwargs):
+        prompts_seen.append(user_prompt)
+        ids = [int(value) for value in __import__("re").findall(r"## thread (\d+)", user_prompt)]
+        payload = {
+            "assessments": [
+                {"thread_id": thread_id, "outcome": "correct", "reason": "out of scope"}
+                for thread_id in ids
+            ]
+        }
+        return SimpleNamespace(text=json.dumps(payload))
+
+    monkeypatch.setattr(keys_service, "credentials_for_provider", fake_credentials)
+    monkeypatch.setattr(llm_service, "generate", fake_generate)
+
+    files = [SimpleNamespace(path="src/a.tsx")]
+    result = asyncio.run(decline_audit_service.audit(cast(Session, _DB()), cast(CodeReview, review), files=files))
+
+    assert result is not None
+    rows = json.loads(result)
+    assert len(rows) == 25
+    assert len(prompts_seen) == 2  # 20 + 5
+    assert {row["outcome"] for row in rows} == {"correct"}
