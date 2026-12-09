@@ -755,6 +755,12 @@ export interface ComparisonItem {
   snippet: string;
 }
 
+export interface AdoptResult {
+  primary_review_id: number;
+  created: number[];
+  skipped: { thread_id: number; reason: string }[];
+}
+
 export interface ComparisonRead {
   primary: ComparisonSide;
   comparison: ComparisonSide;

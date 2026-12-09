@@ -9,6 +9,19 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 75 — Adopt a comparison run's findings — 2026-12-08
+
+Plan: `docs/plans/phase_75_plan.md`. No migration.
+
+**Added** — in the comparison view, findings under **Only review #N** now carry a tick box and a
+**Copy N into review #M** button (`POST /api/reviews/{id}/comparison/adopt`). A ticked finding is copied
+into the primary review with the other model's text intact, pre-accepted (`PENDING_APPLY` + summary), and
+`source_review_id` pointing back at the comparison run — so **Apply** on the primary publishes both
+models' findings through the one normal path. A finding the primary already has (`file_path` + `norm_key`)
+is skipped with the reason and never doubled; the comparison review itself still never publishes.
+
+---
+
 ## Phase 74 — Learn from today's reviews, and leave a hub suggestion — 2026-12-07
 
 Plan: `docs/plans/phase_74_plan.md`. No migration.

@@ -17,7 +17,7 @@ Use **Ollama Cloud** (default), **Claude**, **OpenAI/Codex**, **OpenCode** (Zen 
 - **Catch what a regex knows for certain** — optional deterministic packs flag committed token prefixes, private-key headers, conflict markers, debugger statements, `console.log`, and focused tests before the model runs, at zero tokens.
 - **Let the queue move itself** — a standing policy reviews PRs in a repository that are waiting on you, on the same tick that watches already use.
 - **Remember what you have flagged before** — every finding carries a normalised key, so search spans reviews, a finding shows prior matches in the same repository, and Analytics lists recurring patterns.
-- **Compare models on the same diff** — re-run a review with a second model, priced before it starts, and read one merge view of both / only-A / only-B findings.
+- **Compare models on the same diff** — re-run a review with a second model, priced before it starts, and read one merge view of both / only-A / only-B findings. The comparison never publishes; tick the findings only the second model found and **Copy into review #N** puts them in the primary review pre-accepted, so one Apply publishes both.
 
 ## How it works
 
