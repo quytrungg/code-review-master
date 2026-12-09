@@ -295,6 +295,23 @@ export interface SkillEvolutionHistory {
   exchanges: number;
 }
 
+/** One accepted or declined finding from today, as the learning pass sees it (phase 74). */
+export interface LearnedEdit {
+  file: string;
+  status: string;
+}
+
+export interface TodayLearning {
+  day: string;
+  reviewed: number;
+  accepted: number;
+  declined: number;
+  lessons: { rule?: string; evidence?: string }[];
+  edits: LearnedEdit[];
+  suggestion_path: string | null;
+  warnings: string[];
+}
+
 export interface SkillEvolutionAnalysis {
   analysis_summary: string;
   file_modifications: SkillFileModification[];

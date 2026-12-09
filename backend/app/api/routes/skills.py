@@ -17,6 +17,7 @@ from app.schemas.skills import (
     EvolutionFileModification,
     EvolutionHistory,
     FoundationRead,
+    LearnTodayRequest,
     SkillFileEntry,
     SkillFileRead,
     SkillFilesRead,
@@ -25,6 +26,7 @@ from app.schemas.skills import (
     SkillPreviewRequest,
     SessionSourceRead,
     SkillsResponse,
+    TodayLearningRead,
 )
 from app.schemas.skill_source import SkillSourceCheck, SkillSourceRead, SkillSourceUpdate
 from app.services import (
@@ -32,6 +34,7 @@ from app.services import (
     skill_analyzer_service,
     skill_source_service,
     skills_service,
+    today_learning_service,
 )
 from app.services.skill_analyzer_service import EvolutionError
 from app.services.skills_service import SkillError
@@ -307,4 +310,41 @@ def preview_foundation_bundle(
         chars=len(bundle.text),
         budget=get_settings().skills_max_chars,
         text=bundle.text,
+    )
+
+
+@router.post("/learn-today", response_model=TodayLearningRead)
+async def learn_from_today(
+    payload: LearnTodayRequest,
+    user: CurrentUser,
+    db: Session = Depends(get_db),
+) -> TodayLearningRead:
+    """Learn from the findings this account published today, and leave a hub suggestion (phase 74).
+
+    One model call over today's accepted and declined findings: the lessons come back with the evidence
+    that earned them, the edits are applied to the chosen foundation only when `apply` is true (after a
+    backup), and the hub suggestion is always written to `docs/suggestions/` — a file for a human, never
+    a pull request.
+    """
+    try:
+        learning = await today_learning_service.learn(
+            db,
+            user_id=user.id,
+            model_id=payload.model,
+            foundation_id=payload.foundation,
+            apply=payload.apply,
+        )
+    except today_learning_service.LearningError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except SkillError as exc:
+        _raise(exc)
+    return TodayLearningRead(
+        day=learning.day,
+        reviewed=learning.reviewed,
+        accepted=learning.accepted,
+        declined=learning.declined,
+        lessons=learning.lessons,
+        edits=[{"file": item["file"], "status": item["status"]} for item in learning.edits],
+        suggestion_path=learning.suggestion_path,
+        warnings=learning.warnings,
     )

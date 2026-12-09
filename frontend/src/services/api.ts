@@ -45,6 +45,7 @@ import type {
   SkillFiles,
   SkillFileUpload,
   SkillPreview,
+  TodayLearning,
   SkillsResponse,
   VerdictPushback,
   VerdictPushbackResponse,
@@ -483,6 +484,13 @@ export const api = {
     request<SkillEvolutionAnalysis>(`/skills/${encodeURIComponent(foundationId)}/analyze-history`, {
       method: "POST",
       body: JSON.stringify({ days, model }),
+    }),
+
+  // Phase 74: learn from today's published findings, and leave a hub suggestion on disk.
+  learnToday: (foundation: string, model: string, apply: boolean) =>
+    request<TodayLearning>("/skills/learn-today", {
+      method: "POST",
+      body: JSON.stringify({ foundation, model, apply }),
     }),
 
   applySkillEvolution: (foundationId: string, files: SkillEvolutionFileChange[]) =>

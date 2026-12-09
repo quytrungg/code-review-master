@@ -333,6 +333,56 @@ Rules:
 """.strip()
 
 
+TODAY_LEARNING_CONTRACT = """
+# Task
+
+These findings were published today on a pull request and the author answered each one: either they
+accepted and fixed it, or they declined it and said why. Turn the day into rules.
+
+Return ONLY this JSON object:
+
+{"lessons": [{"rule": "one imperative sentence, at most 25 words",
+              "evidence": "the accepted or declined finding it comes from, at most 30 words"}],
+ "edits": [{"file": "references/frontend-review.md",
+            "oldText": "an exact substring copied from that file",
+            "newText": "the replacement, which may include oldText"}],
+ "hub_suggestion": "markdown body, no code fences, at most 400 words"}
+
+Rules:
+- A lesson must be earned by the evidence: declined findings teach what NOT to report or how to check
+  first; accepted findings teach what to keep. Never invent a lesson with no finding behind it.
+- `edits` may only name a file from the library shown above, and `oldText` must appear there exactly
+  once — copy it verbatim, including punctuation. Two or three focused edits beat a rewrite; return an
+  empty list if the library already says it.
+- `hub_suggestion` is for the shared `EH-POC/eh-skill-hub` skill: the rules that generalise beyond this
+  repository. Write it as markdown sections (`## Rule`, then the text), name the evidence in one clause,
+  and keep it free of this machine's paths.
+- No markdown fences anywhere, no line breaks inside a JSON string.
+""".strip()
+
+
+def build_today_learning_prompt(day: str, findings) -> str:
+    """Today's accepted and declined findings, grouped, for the learning pass (phase 74)."""
+    accepted = [row for row in findings if row.get("outcome") == "accepted"]
+    declined = [row for row in findings if row.get("outcome") == "declined"]
+    parts = [
+        f"# Findings published on {day} — {len(findings)} in total",
+        f"{len(accepted)} accepted, {len(declined)} declined.",
+        "",
+    ]
+    for heading, rows in (("Accepted", accepted), ("Declined", declined)):
+        parts.append(f"## {heading} ({len(rows)})")
+        parts.append("")
+        for row in rows:
+            parts.append(f"### `{row['file_path']}:{row['line_number']}` · review {row['review_id']}")
+            parts.append(f"Finding: {_verdict_excerpt(row['finding'])}")
+            answer = (row.get("answer") or "").strip()
+            parts.append(f"Author: {_verdict_excerpt(answer) if answer else '(no reply)'}")
+            parts.append("")
+    parts.append(TODAY_LEARNING_CONTRACT)
+    return "\n".join(parts)
+
+
 def build_decline_audit_prompt(entries) -> str:
     """The declines of the review being repeated, with whatever evidence was recorded (phase 66)."""
     parts = [f"# Declined findings — {len(entries)} to re-check", ""]
