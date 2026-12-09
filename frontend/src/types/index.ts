@@ -301,13 +301,22 @@ export interface LearnedEdit {
   status: string;
 }
 
+export interface LearnedVerdict {
+  file_path: string;
+  line_number: number;
+  outcome: string;
+  answer: string;
+}
+
 export interface TodayLearning {
   day: string;
   reviewed: number;
   accepted: number;
   declined: number;
+  unanswered: number;
   lessons: { rule?: string; evidence?: string }[];
   edits: LearnedEdit[];
+  verdicts: LearnedVerdict[];
   suggestion_path: string | null;
   warnings: string[];
 }

@@ -92,13 +92,24 @@ class LearnedEdit(BaseModel):
     status: str
 
 
+class LearnedVerdict(BaseModel):
+    """One answer our published finding earned, as the reviewer put it (phase 76)."""
+
+    file_path: str
+    line_number: int
+    outcome: str
+    answer: str = ""
+
+
 class TodayLearningRead(BaseModel):
     day: str
     reviewed: int = 0
     accepted: int = 0
     declined: int = 0
+    unanswered: int = 0
     lessons: list[dict] = Field(default_factory=list)
     edits: list[LearnedEdit] = Field(default_factory=list)
+    verdicts: list[LearnedVerdict] = Field(default_factory=list)
     suggestion_path: str | None = None
     warnings: list[str] = Field(default_factory=list)
 

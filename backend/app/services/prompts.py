@@ -362,22 +362,36 @@ Rules:
 
 
 def build_today_learning_prompt(day: str, findings) -> str:
-    """Today's accepted and declined findings, grouped, for the learning pass (phase 74)."""
-    accepted = [row for row in findings if row.get("outcome") == "accepted"]
+    """The answers our published findings earned today, grouped, for the learning pass (phase 74/76)."""
     declined = [row for row in findings if row.get("outcome") == "declined"]
+    accepted = [row for row in findings if row.get("outcome") == "accepted"]
+    unclear = [row for row in findings if row.get("outcome") == "unclear"]
+    unanswered = [row for row in findings if row.get("outcome") == "unanswered"]
     parts = [
-        f"# Findings published on {day} — {len(findings)} in total",
-        f"{len(accepted)} accepted, {len(declined)} declined.",
+        f"# What came back on {day} — {len(findings)} finding(s)",
+        f"{len(declined)} declined, {len(accepted)} accepted, {len(unclear)} answered without a verdict, "
+        f"{len(unanswered)} still unanswered.",
+        "Only the answered ones carry evidence. A finding nobody answered taught nothing — do not build a",
+        "lesson on it, and do not report silence as agreement.",
         "",
     ]
-    for heading, rows in (("Accepted", accepted), ("Declined", declined)):
+    for heading, rows in (
+        ("Declined — the reviewer disagreed, and said why", declined),
+        ("Accepted — the reviewer agreed and changed the code", accepted),
+        ("Answered, but without a verdict", unclear),
+        ("Unanswered (context only)", unanswered),
+    ):
+        if not rows:
+            continue
         parts.append(f"## {heading} ({len(rows)})")
         parts.append("")
         for row in rows:
             parts.append(f"### `{row['file_path']}:{row['line_number']}` · review {row['review_id']}")
             parts.append(f"Finding: {_verdict_excerpt(row['finding'])}")
             answer = (row.get("answer") or "").strip()
-            parts.append(f"Author: {_verdict_excerpt(answer) if answer else '(no reply)'}")
+            author = (row.get("author") or "").strip()
+            lead = f"Answer from {author}: " if author else "Answer: "
+            parts.append(f"{lead}{_verdict_excerpt(answer) if answer else '(no reply)'}")
             parts.append("")
     parts.append(TODAY_LEARNING_CONTRACT)
     return "\n".join(parts)

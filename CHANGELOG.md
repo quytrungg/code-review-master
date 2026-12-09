@@ -9,6 +9,23 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 76 — Learn from the answers, not from the silence — 2026-12-08
+
+Plan: `docs/plans/phase_76_plan.md`. No migration.
+
+**Fixed** — "Learn from today" reported `59 accepted / 1 declined` on a day with **78 declines**. It was
+counting silence as acceptance and could not see the answer at all: the reviewer's verdict
+(`**Accepted.** …` / `Declined. Rows call preventDefault…`) is a reply on the pull request, which no
+review's import can contain, because the import happens before we post.
+
+**Added** — `outcome_service` reads the answers at learn time: one comment list per pull request reviewed
+in the last 7 days, replies matched to our root comments, verdict from the reply's first word. A finding
+counted as `declined` now carries the reviewer's reason, an answer that arrived today counts today even on
+a week-old comment, and a finding nobody answered is reported as `unanswered` instead of being promoted to
+accepted. The modal shows the reviewer's own words for the first twelve answers.
+
+---
+
 ## Phase 75 — Adopt a comparison run's findings — 2026-12-08
 
 Plan: `docs/plans/phase_75_plan.md`. No migration.

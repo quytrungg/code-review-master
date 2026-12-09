@@ -111,8 +111,12 @@ run by default), recorded in the phase plan — not a migration.
 ## The daily learning pass
 
 - `POST /skills/learn-today` (phase 74) is the only place that turns review outcomes into library edits
-  on a schedule of one day. It reads today's published findings **with the author's answer** — the same
-  evidence the decline audit uses — never the whole history (that is Evolve's job).
+  on a schedule of one day. Never the whole history — that is Evolve's job.
+- The outcome of a finding is the **reviewer's own reply on the pull request** (phase 76):
+  `Accepted. …` / `Declined. …`, read by `outcome_service` at learn time from one comment list per PR
+  reviewed in the last 7 days. A review's own import cannot hold that answer — the import happens before
+  we post. Do not infer a decline from tone, and never count silence as acceptance: a finding with no
+  reply is `unanswered`.
 - It writes two things and only one of them is code: exact-match edits to the chosen foundation when
   `apply` is true (through `apply_file_changes`, so a backup exists), and a markdown suggestion for
   `EH-POC/eh-skill-hub` at `docs/suggestions/eh-skill-hub-code-review-<date>.md`.
