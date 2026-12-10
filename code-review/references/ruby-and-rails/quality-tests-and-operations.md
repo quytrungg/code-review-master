@@ -9,6 +9,8 @@
 - Extract constants when a value is reused, conveys domain meaning, or is configurable; do not report every literal as a finding.
 - Remove dead code only with evidence. Reflection, callbacks, schedules, configuration, external invocation, and plugins can hide usage, so combine static and runtime evidence with code-owner confirmation for risky deletion.
 
+- **Assert the capability another service must honour, instead of documenting it in a comment** — a count or list whose correctness depends on a downstream service applying a filter (an attachment requirement, a visibility scope, a category flag) reads as correct when that filter is silently dropped, and a comment saying the caller filters is not a contract. Pass the capability into the call and assert the call received it, or make the dependency explicit in the return shape.
+
 ## Error handling and rescue boundaries
 
 - Rescue expected exceptions at the boundary that can handle them; a process boundary records context and re-raises, routes, retries, dead-letters, or returns a documented fallback. The Error handling section below is the full rule.
@@ -29,15 +31,22 @@
 - For a dependency on a core path, check release activity, maintainership, migration strategy, and exit cost.
 - Preserve backward compatibility across defaults and all consumers when changing shared gems, serializers, producers, or clients.
 - Keep ISO 8601 as an external serialization expectation where the API contract requires it; it is not a rule for typed database storage.
+- **Keep helper methods and constants inside the task's own namespace**, or in a module the task includes: a top-level definition in a loaded task file becomes process-global and can be silently overwritten by another task file
+- **In a repository that dual-boots two dependency sets, every version bump must land in both lockfiles; a single-file bump leaves one release path pinned to the old version and nothing fails until that path builds.** — The two lockfiles resolve independently, so a bump in one is invisible to the other release path and the drift surfaces only in that environment.
 
 ## Test authoring
 
 - Add tests for new behavior at the level that can fail when the business contract changes; a test that only proves code runs is not enough.
-- A scope guard added for one paradigm or org type needs an example that fails when the guard is deleted. `return unless %i[hr_only hr_py]` gated the payroll-profile lookup, and the 404 spec ran only under a stubbed paradigm, so removing that line makes every AIO organisation answer 404 while the suite stays green. Ask for the guard's own example, modelled on the sibling spec's foreign-id context that expects 200, and name the line whose deletion nothing would notice.
+- A scope guard added for one paradigm or org type needs an example that fails when the guard is deleted. `return unless %i[hr_only hr_py]` gated the payroll-profile lookup, and the 404 spec ran only under a stubbed paradigm, so removing that line makes every AIO organisation answer 404 while the suite stays green. Ask for the guard's own example, modelled on the sibling spec's foreign-id context that expects 200, and name the line whose deletion nothing would notice. The example alone is not the ask: state the fixture edit that makes the old code fail, because an example written against the existing fixtures usually passes before and after the change. Name both — the case, and the row, date, or cohort the fixtures must gain so the revert is observable.
 - Restore global state changed by specs: environment variables, constants, feature flags, time, caches, class attributes, global registries, and connection configuration.
 - Positively prove that the intended record or job traversed the expected path. Absence from the source queue and absence from a dead set can both be true after silent loss; use a run-specific identifier and assert the destination or consumption result.
 - Exercise negative authorization, retry exhaustion, partial completion, duplicate delivery, concurrency, and rollback paths when those risks exist.
 - For migrations, read the generated schema and SQL the change produces — the regenerated `schema.rb` in the diff and the pipeline's own consistency check — rather than running the migration here. Require rollback proof only where the operational contract supports it. Require staging or runtime evidence only when behavior cannot be established from source and CI; screenshots are supporting evidence, not a universal completion requirement.
+
+- **Exercise every element of a membership literal, named one by one** — a predicate such as `[:hr_standalone, :aio].include?(paradigm)` with a spec for one element leaves the other unexercised, so an added element is config nobody tested and a removed element keeps its example green. One example per element, and name the element in the example.
+- **In an environment whose cache store is a null store, `Rails.cache.fetch` runs its block on every call, so a spec that asserts a second call is served from cache either fails or proves nothing; substitute an in-memory store in the example.** — A cache-behaviour spec written against a null store cannot distinguish a hit from a miss, so the caching it claims to cover is untested and the assertion fails for an environmental reason.
+- **Assert the specific error on a key rather than the key's absence, because a validator that legitimately returns another message under the same key makes an absence expectation fail for correct code.** — The absence form treats any error on the key as failure, so it breaks the moment a second validation on that key fires, and weakening it to a membership check then accepts every other error.
+- **Where an update path resolves an attribute as the submitted parameter or the stored value, an explicit false and an absent key are different inputs, so a new validation needs one example for a submitted value replacing an incompatible stored one and one for a submitted false overriding a stored true.** — Those override branches are where a validation silently refuses a legitimate save or lets a stale stored value through, and neither the create path nor a plain re-save exercises them.
 
 ## Performance evidence
 
@@ -72,6 +81,8 @@
 - Shallow `.freeze` on objects cached in a process-wide store leaves nested mutable state shared across threads and requests, so any later in-place mutation corrupts every consumer. Deep-freeze or copy per caller.
 - Per-process caches in a horizontally scaled fleet have near-zero hit probability under load: quantify replica count before approving, because with many replicas holding different caches the hit rate collapses exactly when the cache is needed most.
 - Long gRPC side effects inside a database transaction hold connection-pool slots and can exhaust the pool on upstream timeout; the failure is connection starvation, not only uncommitted-state visibility.
+
+- **Key a cached number by the revision of the rule that produced it, not by the rule's id** — a rule edited in place keeps its id, so a cache keyed on the id serves the previous calculation until the entry expires, and a rule whose version drives the arithmetic changes what every cached entry means. Carry a version or `updated_at` into the key and bump it when the rule's inputs change.
 
 ## Metrics, logging, and time
 

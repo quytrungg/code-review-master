@@ -9,6 +9,55 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 78 — A workflow-engine domain rule set — 2026-12-10
+
+Plan: `docs/plans/phase_78_plan.md`. No migration.
+
+**Added** — `references/workflow-engine-review.md`, the domain router the library was missing, with
+`references/workflow-engine/events-and-runs.md` and `definitions-and-applications.md` behind it (and
+`heroflow.md` for the editor module). Built from every merged `workflow-engine` pull request in the last 60
+days (155 pull requests, 1,302 review comments: 358 accepted, 120 declined) plus the 32 merged
+`frontend-core` pull requests touching `heroFlow` (762 comments: 171 accepted, 149 declined), and the review
+comments on them: how an event finds its time and why a snapshot date is not a bug, the
+flags that gate a publish rather than a chain, what a skipped action does to the run, sub-resource keys,
+the no-I/O-inside-a-run-lock rule, stop reasons matched word for word by the frontend, and on the definition
+side the payload-schema contract (`dpfFields`, `dpfSuppliedVariables`, locale-key `display_name`, DPF
+confirmation and the main-app mirror), the scheduled-trigger narrowing, `initiate_only`, the JSON loader's
+in-memory index, rollback on a failed validation, and the one-field deleted-date marker.
+
+**Fixed** — the domain file could not reach the prompt. A language hint weighed as much as a module hint, so
+every Ruby subject file outranked the domain's own, and the contract's 70% share was checked per file rather
+than cumulatively, so five contract files spent 90% of the budget. Module hints now weigh four language
+hints, a matching `*-review.md` router gets one more, and the contract share is cumulative — a workflow
+change ships the router and both subjects inside 80,000 characters, and a plain Ruby change does not.
+
+**Moved** — the workflow-engine mechanics that had leaked into `references/ruby-and-rails/essential-checks.md`
+now live in the domain file, and the generic checklist points at it.
+
+---
+
+## Phase 77 — The library learns what a week of declines says — 2026-12-08
+
+Plan: `docs/plans/phase_77_plan.md`. No migration.
+
+**Changed** — the local `code-review` library now carries the reasons its findings were declined. A week
+of answers (623 answered, **239 declined**) collapsed into five shapes, and each one is now a rule where a
+review will read it: the ticket's acceptance criteria and plan appendix decide copy, gates and scope; a
+"missing" mechanism is a layer to read (concern marker, base service, locale, create-path index, hook
+deps, forwarded props); semantics belong to the pinned version (React 18+ batching, hooks gates,
+`Enumerable#to_set`, `TimeZone[nil]`, `GC.stat`); a test finding starts with the spec's scaffolding; and a
+question is not a finding. `SKILL.md` carries the five checks so they ship with every review;
+`rule-verification.md`, `test-and-lint-evidence.md`, `frontend-review.md` and
+`ruby-and-rails/essential-checks.md` carry the mechanisms.
+
+**Fixed** — those rules could not reach the model: the loader ranked by relevance and let the budget fall
+where it may, so `review-rubric.md` and `rule-verification.md` were dropped for a React change while a
+zero-relevance `leave-domain-review.md` shipped on an alphabetical tie. Ties now prefer the smaller file,
+and the contract ships first under a 70% share (rubric → verification → posting → output → style), leaving
+the rest for the domain file.
+
+---
+
 ## Phase 76 — Learn from the answers, not from the silence — 2026-12-08
 
 Plan: `docs/plans/phase_76_plan.md`. No migration.

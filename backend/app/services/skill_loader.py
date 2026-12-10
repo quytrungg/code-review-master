@@ -22,10 +22,29 @@ CORE_TERMS = (
     "output",
     "drafting",
     "google-style",
-    "essential",
     "github-review-posting",
 )
+# Within the contract, the spine comes first: the decision procedure, then what a claim has to prove, then
+# how it is posted and written. `essential-checks` is a domain checklist and competes as a domain file.
+CORE_PRIORITY = (
+    "review-rubric",
+    "rule-verification",
+    "github-review-posting",
+    "output-and-drafting",
+    "google-style",
+)
+# A hint that only names the language is true of every file in the domain, so it must not outweigh a hint
+# that names the module (`workflow`, `leave`, `heroflow`, `reports`). Weighting them equally let the Ruby
+# subject files push out the workflow-engine ones on every Ruby change (phase 78).
+GENERIC_HINTS = frozenset(
+    {
+        "ruby", "rails", "backend", "frontend", "typescript", "javascript", "react", "css",
+        "python", "go", "sql", "ci", "config",
+    }
+)
 DEFAULT_MAX_CHARS = 80_000
+# The share of the budget the contract files may claim before a domain file gets a turn.
+CORE_SHARE = 0.7
 
 
 @dataclass
@@ -66,12 +85,32 @@ def _tokens(relative_path: str) -> set[str]:
 
 def _score(relative_path: str, hints: set[str]) -> int:
     tokens = _tokens(relative_path)
-    score = 3 * len(tokens & hints)
+    matched = tokens & hints
+    # A module token is worth four language tokens: the language applies to every subject file, the module
+    # applies to one domain's.
+    score = sum(1 if token in GENERIC_HINTS else 4 for token in matched)
     lower = relative_path.lower()
     score += sum(2 for term in CORE_TERMS if term in lower)
     if relative_path.count("/") == 0:
         score += 1
+    # A router is the way into its domain, so it outranks the subject files it routes to.
+    if relative_path.endswith("-review.md") and matched - GENERIC_HINTS:
+        score += 2
     return score
+
+
+def _is_core(relative_path: str) -> bool:
+    """True for a file that holds the review contract rather than one domain's rules."""
+    lower = relative_path.lower()
+    return any(term in lower for term in CORE_TERMS)
+
+
+def _size(path: Path) -> int:
+    """Bytes on disk, used only to break a relevance tie in favour of the smaller file."""
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
 
 
 def _cap(text: str, limit: int) -> tuple[str, bool]:
@@ -119,29 +158,45 @@ def load_bundle(
         if path.name in ENTRY_NAMES and "/" not in relative
     ]
     entry_relatives = {relative for relative, _ in entries}
-    ranked = sorted(
-        ((relative, path) for relative, path in files if relative not in entry_relatives),
-        key=lambda item: (-_score(item[0], hints), item[0]),
-    )
+
+    def _core_rank(item: tuple[str, Path]) -> tuple[int, int, str]:
+        lower = item[0].lower()
+        priority = next(
+            (index for index, name in enumerate(CORE_PRIORITY) if name in lower), len(CORE_PRIORITY)
+        )
+        return (priority, _size(item[1]), item[0])
+
+    def rank(item: tuple[str, Path]) -> tuple[int, int, str]:
+        # Equal relevance is broken by size: with a saturated budget a smaller file ships whole where a
+        # larger one would eat the remaining room, and the alphabet decided that before (phase 77).
+        return (-_score(item[0], hints), _size(item[1]), item[0])
+
+    # The review contract ships before any domain's rules, and it may not spend the whole budget: sorting
+    # everything by score alone let a large domain file starve `rule-verification.md`, and letting the
+    # contract go first without a share leaves a React change with no React rules (phase 77).
+    candidates = [(relative, path) for relative, path in files if relative not in entry_relatives]
+    core = sorted((item for item in candidates if _is_core(item[0])), key=_core_rank)
+    domain = sorted((item for item in candidates if not _is_core(item[0])), key=rank)
 
     chunks: list[str] = []
     included: list[str] = []
     skipped: list[str] = []
     remaining = budget
 
-    for relative, path in entries + ranked:
+    def pack(relative: str, path: Path, allowance: int) -> None:
+        nonlocal remaining
         try:
             body = path.read_text(encoding="utf-8", errors="replace").strip()
         except OSError:
             skipped.append(relative)
-            continue
+            return
         if not body:
             skipped.append(relative)
-            continue
+            return
 
         heading = f"## Skill file: {relative}\n\n"
         block = heading + body + "\n"
-        if len(block) > remaining:
+        if len(block) > min(remaining, allowance):
             if not included and remaining > 1000:
                 # Always honour the entry file even if it alone exceeds the budget.
                 capped, _ = _cap(block, remaining)
@@ -150,11 +205,23 @@ def load_bundle(
                 remaining -= len(capped)
             else:
                 skipped.append(relative)
-            continue
+            return
 
         chunks.append(block)
         included.append(relative)
         remaining -= len(block)
+
+    for relative, path in entries:
+        pack(relative, path, remaining)
+    # The share is cumulative: each contract file spends from the same allowance, so the domain keeps the
+    # rest. A per-file check against the whole allowance let five contract files use 90% of the budget.
+    core_allowance = max(0, int(budget * CORE_SHARE) - (budget - remaining))
+    for relative, path in core:
+        before = remaining
+        pack(relative, path, core_allowance)
+        core_allowance -= before - remaining
+    for relative, path in domain:
+        pack(relative, path, remaining)
 
     header = (
         "# Review standards\n\n"
