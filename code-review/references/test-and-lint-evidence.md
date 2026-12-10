@@ -82,6 +82,23 @@ git grep -n '\[:<field>\]' HEAD_SHA -- spec/
 ```
 
 An empty result is a stated gap, not a coverage claim: the new contract has no concrete assertion, so a change to its format, or a nil, passes every example in the pull request. Report the example whose title claims the field it does not assert beside that gap, and check whether a parity example deliberately excludes the field before assuming the omission is an oversight.
+- **An assertion joined by an alternative matcher accepts either shape and therefore pins neither**: state the single form the boundary under test emits, so the example fails when the boundary changes to the other one
+
+## Read the spec's scaffolding before reporting the spec
+
+A test finding is usually about one line, and a spec's guards live above it. Before reporting that a mock
+leaks between examples, that an assertion passes vacuously, or that a helper is undefined, read the block
+the example sits in:
+
+- `beforeEach`/`afterEach` in the same and every outer `describe` — a `mockReset()` there clears the mock
+  between examples, and a spy installed there makes the example's own spy redundant rather than absent;
+- the `describe` that wraps the example — it defines the `let`, the subject and the helpers the example
+  calls, and an `end` that looks misaligned is often the close of that nested context, not a syntax break;
+- `waitFor` and `findBy*` — they retry, so an assertion inside one is not a timing race, and rewriting the
+  example would only slow it down;
+- whether the file under review is the wiring spec — a mocked child proves the parent passes the right
+  props, while the child's own spec proves the child, so "the mock hides the behaviour" is answered by
+  naming that second file.
 
 ## Read the spec's own response helper before calling an assertion vacuous
 

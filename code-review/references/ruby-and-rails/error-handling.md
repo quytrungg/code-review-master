@@ -10,6 +10,8 @@ Rescue at system boundaries, let errors travel through business logic, and separ
 - Wrapping is a re-raise with a semantic type: rescue `ActiveRecord::RecordNotFound` and raise a domain error such as `MissingProjectError`. A re-raise keeps the original exception as its cause.
 - Never `rescue Exception`; it catches `NoMemoryError` and `SystemExit` and stops the process from terminating. Rescue `StandardError` or a narrower class.
 - Do not rescue only to return `false`, `nil`, or a string. Do not `rescue => e` without re-raising anywhere except the final boundary.
+- **A rescue must not touch the dependency that just failed**: a handler that writes its fallback through the same cache, client or socket that raised turns one outage into an unhandled exception and loses the response the caller needed
+- **Scope a fallback rescue to the failure classes it names** — transport, timeout, an unexpected remote shape — so a defect in the local logic still raises instead of returning a silent fallback
 
 ### Cleanup
 

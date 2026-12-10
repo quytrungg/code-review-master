@@ -27,11 +27,13 @@ Must. Typical severity: high; critical only when the table's Critical condition 
 - Gate permissions with `=== true`, never `!== false` or `if (!permissionBlocked)`. Permission values reach the component as `boolean | undefined` — permission types carry optional keys — so `!== false` treats the pre-load state, and any key the endpoint version does not return, as granted. This is the authorization case, where an absent value must block; a three-state display branch still needs its own `null` branch. Report only when the selector's declared return type is optional; a non-optional `boolean` from an endpoint that always returns the key is fine.
 - Report a request field computed from a client feature flag so the backend branches on it (`async_create: !!canUseAsyncCreation`). The server then takes a different path per client build and rollout bucket instead of per its own record of the organisation's capability.
 - When a client rule keys on a value the API supplies — a prevention flag, an eligibility boolean, an available balance — read the serializer that produces it and evaluate it for the exact member. Feature flags, organisation type, and the current member's permissions can force that value false for the accounts used to test, leaving a correct-looking rule permanently inert. A test fixture that sets the field by hand proves the branch, not the contract.
+- Name the subject of every client gate: the viewer or the target member. `isOwnProfile = Number(currentMembershipId) === memberId` answers "is this my profile", so wiring a manager's read of a subordinate to it hides or shows the wrong person's figures — the gate is false for every subordinate a manager opens, and true on the member's own screen where the permission may not apply. A gate that governs another member reads the permission or scope that owns that relationship, and a surface that is genuinely self-only says so in its name. State which subject the gate governs in the finding, and quote the selector or permission key it reads.
 - Keep shared fixtures false/absent for optional capabilities; enable capability only in the test that exercises the authorized path.
 - Verify protected requests do not start before authoritative readiness, and start optional requests only after required authentication and identity context are ready.
 - Verify redacted values come from the server marker/type contract and raw protected data is not rendered.
 
 Suppress when current source proves the endpoint is public/non-sensitive, the server guarantees an immutable scoped credential context, or a named migration contract intentionally preserves older behavior.
+- **Derive a restrictive flag positively: a view-only or read-only helper computed as the negation of a permission that is still loading is false, so the permissive branch renders, and a failed request leaves it permissive for the session.** — Edit controls appear for a user who must not have them and, on a request failure, never disappear, so the gate fails open exactly when the data is unknown.
 
 ## Data fetching, loading, empty, and error states
 
@@ -41,11 +43,16 @@ Suppress when current source proves the endpoint is public/non-sensitive, the se
 - Preserve explicit readiness and error states; do not translate every terminal response into success or every unknown value into loading.
 - Do not treat a constant interval or elapsed time as evidence that the backend finished. Poll the known ids until their status is terminal or follow the returned polling job; `setInterval` plus a duration `setTimeout` refetches the whole list on a clock with no in-flight guard.
 - Give a resource one refetch owner. A callback prop and an effect that both call the same fetch issue a request each on every change and race to write the same store slot, so which response wins depends on timing rather than on the last user action.
+- Carry the request's identity into its response, and drop a reply that no longer matches. A reducer or epic that merges whatever payload arrives last lets a slow request for the previous member, date, or filter overwrite the current selection, so a figure reverts after the user changes it and the next read is attributed to the wrong subject. Compare the reply against the request id or the identity pair it was issued for and ignore the mismatch; prove it with a spec that resolves the stale promise after the current one.
 - A successful status or terminal job state does not prove a mutation, ledger write, replay, downstream effect, or user-visible completion.
 - Stop a poll on 401, 403, or 404 instead of retrying. An unauthorized or missing resource does not become available on the next tick, so the retry loop only extends the failure and keeps the in-flight flag set for the whole deadline.
 - Let a hook that more than one screen consumes catch its own request failure and return a fallback state. A rejection that escapes a shared hook surfaces in every caller's render, so one screen without an error boundary crashes on a failure the hook already knows how to describe.
 - Client cache invalidation is not automatically necessary if the owning query key, immutable context, or server push contract already handles freshness.
 - Exercise explicit failure and recovery behavior when the feature owns it; do not assert one global toast/retry pattern.
+
+- **Count an error as not ready when readiness decides whether a surface renders at all** — a readiness handler that treats a non-empty `error` as ready lets a metadata or permissions failure render an empty tab set, and an empty tab set reads to the user as an authorization denial rather than as a failed request. Keep data and error in separate states, render the error branch before the empty branch, and test the error payload shape the client actually receives.
+- **State a migrated screen's retry and remount-fetch behaviour explicitly, because cache defaults differ from a bespoke fetch hook: a 5xx is retried for seconds before the error surfaces, and a failed query is not fetched again on a later mount while its cache entry survives.** — A migration that claims "renders as before" changes error timing and recovery: the page sits on a spinner through the retries and then has no way to refetch without dropping the entry.
+- **Gate a page on data readiness rather than on a fetch flag that flips again: a gate that returns a spinner while a query is fetching unmounts its subtree on every background refetch and destroys open dialogs and typed input.** — The user loses work mid-edit, and cache options tuned to stop the refetch are a symptom of the gate rather than its fix.
 
 ## State ownership and duplication
 
@@ -61,6 +68,8 @@ Suppress when current source proves the endpoint is public/non-sensitive, the se
 
 Suppress when immutable context, a complete tested cache key, or an owning framework primitive demonstrably handles invalidation and cleanup.
 
+- **Clear a shared slot to the value its readers test for, not to an empty object they read as populated** — a selector or effect that resets a selected payroll or member to `{}` on unmount leaves every consumer that guards with `isEmpty(id)` or `!value` reading an empty object as a live selection, so the next reader takes the previous identity's cached data. Either clear to the sentinel the readers already test, or make every reader test the empty shape, and assert the cleared state in a spec that unmounts and re-reads.
+
 ## Transport contracts and domain mapping
 
 Must for correctness-sensitive requests; should otherwise. Typical severity: high/medium.
@@ -73,6 +82,7 @@ Must for correctness-sensitive requests; should otherwise. Typical severity: hig
 - Endpoint families that look similar may intentionally differ, including by provider or feature. Evolve each endpoint from its own schema and callers.
 
 Suppress when an existing generated client or tested shared adapter already owns the transformation.
+- **Key a request leaving for another system by that system's identifier, not the local record id: one person can hold a local membership id and an external payroll id, and mixing them targets the wrong record or fails silently.** — The panel loads another member's figures, or the call returns nothing with no error, and the two ids look interchangeable at the call site.
 
 ## Types, nullability, and casts
 
@@ -204,6 +214,7 @@ Instead, state the unverified boundary and its consequence for confidence.
 ## Locale files
 
 - Never read a locale file in full; search for the specific keys the change touches. A catalogue such as `en-AU.json` runs to megabytes, so a full read costs the pass its attention and returns nothing a key search would not.
+- Establish who owns the file before judging its contents. A catalogue under a frozen or fallback marker, or one the translation service produces, is generated: only the message-id shape is reviewable — the `t` macro, the placeholder set, the key's own spelling — and a message missing from another locale is not a finding, because the pipeline supplies it. A key the change orphans still resolves nowhere in the changed code; a key the diff never touches is not this change's business.
 
 ## Conventions
 

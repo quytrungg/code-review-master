@@ -5,6 +5,7 @@ Step 4 rules for Ruby changes, where the mechanism decides a claim that the diff
 ## A stored value is not the form the schema implies
 
 Compare a stored value against the form the writer produced, not the form the schema suggests. `record.attributes[...]` returns the raw column value, so an enum reads as its integer and a date as a `Date`. A port that merges stored attributes into a payload and compares that integer to the enum's string constant never matches, and the guard stops guarding on exactly the sparse path the port introduced. Read the column definition and the enum mapping beside the comparison, and check whether any spec sends that key alone.
+- **Fix a numeric field's type at the boundary and format it only for display**: a helper returning an integer for whole values and a float otherwise puts two types on one field, and the consumer that compares or serializes it breaks on the half of the range it was not tested with
 
 ## A sparse writer must carry every sibling key its callee reads
 
@@ -32,6 +33,20 @@ A kill switch does not cover this class: the fix ships unflagged.
 ## A replaced route is verified against the route it replaces
 
 For a port, consolidation, or replacement of an existing route, verify the authorization claim against the predicate of the route the change REPLACES, not only against the new family's sibling endpoints. Sibling parity hides the difference that matters: a replacement that drops a feature-flag guard, or keeps only one branch of the old predicate (a `manage? || manage_via_css_*` pair collapsed to the CSS arm), matches every sibling while still widening or narrowing access. Read the old route's gate and compare it term by term, including the flag terms.
+
+## A Grape `params` block binds only the route that follows it
+
+One `params do … end` block applies to the next declared route and to no other, so a file that declares several routes with one block before the first leaves every later route unvalidated:
+
+```ruby
+params do
+  requires :id, type: Integer
+end
+post('/:id/approve') { ... }
+post('/:id/keep')    { ... }   # no validation on this route
+```
+
+The later route then accepts whatever body arrives, coerces its own values, and answers 200 for input the API documents as rejected, while a nil-heavy payload reaches the service instead of a 400. Read every route in a multi-route file against the block above it, and expect either one block per route or a shared `params :name` that each route includes. Suppress this for a file with a single route, or for a later route that takes no params.
 
 ## `create_table id:` is a column type, and only the adapter decides the SQL
 

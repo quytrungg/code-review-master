@@ -26,6 +26,7 @@
 - Check production first, then integration, support-01, and sbx, and reject the inference that a feature never exercised in production therefore has no data in the non-production environments. Production is the primary dataset and the only one with real volume; the shared environments are the secondary check where duplicate-remediation instructions matter.
 - For shared non-production environments, include actionable duplicate detection and remediation — exact queries or a rerunnable task — whenever existing data can block a new constraint.
 - Before approving a migration whose preconditions live in another change, confirm that change is deployed to production. Merged is not deployed, and an hour-old merge is not evidence.
+- **Enforce uniqueness only when a value is present with a partial unique index scoped to the tenant, and store blank input as NULL, because a unique index admits any number of NULLs and only one empty string.** — A blank stored as an empty string collides with the next blank on the same key, and a non-partial index rejects every row that legitimately leaves the field unset.
 
 ## Column types and the column-count gate
 
@@ -65,6 +66,7 @@
 - Do not add speculative columns for unapproved future work; the schema should represent current contracts.
 - For dual writes, compare model callbacks and setters with database triggers. Account for direct SQL and validation-bypassing writes, transactional atomicity, observability, schema visibility, and removal conditions.
 - Prove old-column/new-column equality in production before removing the dual write and adding `ignored_columns`: the teardown deletes the only mechanism keeping the columns in sync, and if the backfill missed rows the old column is the last copy and the loss becomes invisible once `ignored_columns` lands.
+- **A side-effect record written inside the committing transaction outlives a failed commit and can suppress every later run**: a run marker created before the commit survives the rollback, so the next run treats the work as done; write planned ids inside the transaction and the artifact only after it commits
 
 ## Schema shape and post-create data
 
@@ -81,18 +83,24 @@
 - Verify the actual association call chain: applying a new scope to an already-preloaded association can issue a fresh query and reintroduce N+1 behavior.
 - Select only needed data on hot paths, but do not replace object loading with `pluck` when callbacks, types, or model behavior are required.
 - Require workload and SLO evidence for slow-query findings. A historical duration threshold is a signal to inspect plans, cardinality, buffers, indexes, and caching, not a universal correctness rule.
+- `->` returns `json`, so comparing it to text compares types rather than values. `where("processed_info -> 'status' NOT IN (?)", [...])` compares a `jsonb` value against a text array and either matches nothing or raises `operator does not exist: jsonb = text`; the row the predicate meant to exclude is admitted and the surface reports it as action needed. Use `->>` (or an explicit cast) whenever the comparison is against a string, and read the column type from the migration before choosing the arrow.
 - Route reads by semantics, not current replication lag: read-after-write, financial calculation, session or token validation, a permission check gating a write, and idempotency checks belong on the primary. Keep related reads sticky to one replica or role for an execution unit. Per-query balancing across replicas can assemble an internally inconsistent result from different WAL positions. Pick one replica per feature and stick to it rather than load balancing automatically, and check replica health — CPU, freeable RAM, lag — before pinning.
 - Never place writes or service calls inside a read-only replica block, and verify fallback behavior when replicas are unhealthy.
 - Enforce a primary-read contract in the class that owns it, not through caller discipline. `DatabaseReplica.with_read_slaves` wraps a block in `ActiveRecord::Base.connected_to(role: :reading_from_replica, prevent_writes: true)` (`lib/database_replica.rb`), and `ApplicationRecord` maps roles through `connects_to database: { writing: :primary, reading: :primary }` plus one entry per configured replica, so every `model.connection` or `select_all` read inherits whatever role the caller set. A service whose purpose or comment says it reads the primary — a value compared immediately after a sync, a financial figure — must pin it with `ActiveRecord::Base.connected_to(role: :writing) { ... }`. Nesting a different role appends a frame to the stack rather than raising, so the pin holds inside a read-slave block and is a no-op only outside one. When a change removes such a pin as a no-op, ask which caller was active, and treat a class comment promising primary reads without the pin as an unenforced contract.
+
+- **Bound a memo keyed per member on an object that outlives one member** — a cache on a service instance shared across members keeps every member it has served, and a nil key from a member with no matching profile collapses them all into one entry; key on the member id, bound the collection, and return nil explicitly instead of storing under nil.
+- **A subquery built from the model constant instead of the already-filtered relation evaluates its condition over the whole table, and an outer `where(id: ...)` only narrows the result afterwards.** — The nested condition is computed for every row in the database even though the visible query is scoped, so a report preview on a large table risks the request SLA.
 
 ## Pagination, limits, and index alignment
 
 - Treat offset pagination beyond 1,000 as a review gate: require a bounded administrative use case or stable keyset/cursor pagination, and do not infer safety from total table size alone. Every customer-facing list API must enforce a hard, server-side, non-client-overridable upper bound on results, even paginated APIs. Optional bounds with no defaults silently mean "fetch everything": a null date range or null pagination materializes the whole table and OOMs. Enforce bounds at the entry point — cap the date range, require a minimum filter count — because permissive filter combinations defeat any query optimization.
 - A hidden global `LIMIT` is not a no-op: it alters Postgres query-planner decisions even when never hit, can introduce performance regressions, and can conflict with other query constraints. Apply any default limit explicitly and visibly at the controller or scope level.
+- A bulk read that caps with `limit` rejects input over the cap. `proposals.order(:id).limit(BULK_LIMIT).to_a` answers 200 with a partial result when the caller sent more ids than the cap, so the remainder disappears with no error and the response reads as complete; answer the over-cap request with `error!(I18n.t("...too_many_ids"), 422)` or paginate and return a cursor. The silent remainder is the defect, not the cap.
 - Human-formatted strings such as full addresses are not stable lookup keys — free-text input and vendor-formatted addresses will not match. Index and join on vendor place IDs instead.
 - Reject a redundant single-column index only when an existing B-tree composite has the relevant left prefix and the target query or order can use it; column order and query shape still govern coverage.
 - Align index contents with the real predicate. When a hot path reads only one lifecycle state, consider a partial index and confirm the planner uses it; indexing every status adds write and storage cost for no query benefit.
 - Validate filtering and ordering semantics at boundaries: inclusive versus exclusive time ranges, `NULL` handling, stable tie-breakers, retention cutoffs, and timezone conversion.
+- **A page-size parameter is not an export bound**: aggregation, widget and report paths bypass pagination by design, so an export needs its own server-side range or row ceiling rather than a smaller page size
 
 ## Writes, deletion, and data tasks
 
@@ -103,3 +111,4 @@
 - Monetary values need exact numeric types — integers in a defined minor unit or arbitrary-precision decimals — never IEEE-754 floats, which are approximate. Integer cents is a good baseline, but domains needing fractions of the minor unit (interest, FX, proration) require fixed-precision decimal. For transport and interoperability, strings or composite representations may be appropriate.
 - Keep microservice-owned data behind an explicit contract; do not reach across service databases to avoid designing an API or event flow.
 - Test data-migration tasks against reruns, partial completion, representative volumes, and the exact production data shapes that can violate assumptions.
+- **A task that hard-deletes rows must be dry-run by default, delete only on an explicit environment flag, and print the would-be count and progress to stdout as well as the log, because the operator reviews that count before the irreversible run.** — Log-only output leaves the console operator with nothing to review, and a task that deletes on invocation removes the review step entirely.

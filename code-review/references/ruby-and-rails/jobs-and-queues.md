@@ -3,6 +3,7 @@
 ## Transactional enqueue, outbox, and idempotency
 
 - Never enqueue or publish from an open transaction when the consumer depends on uncommitted state. Use after-commit for acceptable best-effort work or a transactional outbox when database state and event production must not diverge. Sidekiq pushes to Redis immediately, so a job enqueued inside `ActiveRecord::Base.transaction` executes before the commit: the worker reads stale or missing data, or the transaction rolls back and the job still runs. Model-level `after_commit` enqueues are correct; service-level `transaction do ... perform_async` slips through.
+- The mirror case is a step that must observe the rows the transaction locked. `TimesheetEntry.transaction do ... end` followed by `close_proposed_hours(locked_entries)` runs the dependent step after the commit, unlocked: a concurrent write lands between the two, the rows read are no longer the rows that were locked, and a raise in the step leaves the transaction's effects durable with the follow-up missing and no rollback. Keep the dependent step inside the block, or re-lock and re-check inside it, and name the rows it must see.
 - Pair a business-critical outbox with consumer idempotency. For non-idempotent aggregation, persist the inbox/idempotency marker in the same transaction as the business update.
 - Select reliability machinery from explicit business criticality. Outbox/inbox and durable coordination add cost; simpler at-least-once behavior is valid when duplicate or loss impact is consciously accepted.
 - Make multi-step states recoverable. A crash between `processing`, an external effect, and `completed` must converge through idempotency, leases, reconciliation, or a durable state machine.
@@ -94,6 +95,7 @@
 - Propagate or route exact errors at the correct boundary. Broad rescue is acceptable at a process boundary only when it reports and re-raises, retries, dead-letters, or returns a documented fallback.
 - A circuit breaker is conditional on repeated dependency failures and a meaningful fallback or fast-fail benefit; do not require one for a low-volume call with no fallback merely as a pattern.
 - Require evidence for dependency and queue capacity: traffic, p95/p99 latency, error rate, saturation, consumer lag, recovery time, and downstream limits. Log and alert on silent degradation such as replica fallback, bounded-cache refusal, or fail-open operation when it can hide lost capacity or double load.
+- **Stamp an actor's action with the time carried from the boundary that received it**: a timestamp taken where the work executes moves with queue latency, so the audit trail reports when the job ran rather than when the action happened
 
 ## Redis, coordination, and observability
 

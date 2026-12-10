@@ -15,7 +15,8 @@ The canonical copy lives in the skill hub repository under `skills/code-review/`
 | Ruby and Rails: the router that chooses a subject set | `references/ruby-and-rails-review.md` |
 | Ruby and Rails subject rules, one file each | `references/ruby-and-rails/*.md` |
 | Leave domain rules | `references/leave-domain-review.md` |
-| Reports domain rules: main app, custom reports (BYOR), reports-service, frontend reports module | `references/reports-domain-review.md` |
+| Reports domain: the router that chooses a subject set | `references/reports-domain-review.md` |
+| Reports domain subject rules, one file each | `references/reports-domain/*.md` |
 | Frontend rules both surfaces share | `references/frontend-shared-review.md` |
 | Web-only frontend rules | `references/frontend-review.md` |
 | React Native-only rules | `references/mobile-review.md` |

@@ -14,7 +14,11 @@ gh api repos/OWNER/REPO/pulls/<n>/reviews
 
 A reviewer or bot can post threads mid-review, so a comment list read at Step 0 is stale by the time you post. Classify the threads you find as fix, reply, stale, or duplicate. Reply on the existing thread instead of opening a second one for the same finding, and disclose the duplicate if you already posted one.
 
+Diff each new finding against your own earlier findings on the same hunk, not only against other reviewers' threads. Two findings that pull one seam in opposite directions cannot both be satisfied: when a new finding reverses an earlier one, post it as a reply on that thread stating the changed premise and which reading now holds. A reversal posted as a fresh thread leaves the author choosing between two instructions, and the reviewer no longer owns the direction.
+
 ## Replying on an existing thread
+
+**A re-run that finds the mechanism an open thread already carries replies on that thread with the new head and the line that moved the grade**, and the item ships once so the grade history reads in one thread, in order.
 
 A reply is a comment create carrying `in_reply_to`, not a second review:
 
@@ -41,6 +45,7 @@ The payload carries `commit_id`, `event`, a short `body`, and a `comments` array
 - One review is atomic and raises one notification.
 - Because it is atomic, a single rejected anchor fails the whole request, so fall back to per-comment `pulls/N/comments` posts when partial success matters.
 - Build the payload as JSON rather than a shell-quoted argument, since comment bodies are multi-line Markdown full of backticks.
+- One event per pass per head. The verdict is chosen once, at synthesis; when a second event is unavoidable it names the review id it supersedes and the line that moved the verdict. Two events on one head inside a minute are one draft published twice, and the author has to reconcile a reviewer that appears to change its mind about the same code. A head is reviewed once: a second pass at a head already reviewed compares the earlier finding set against the head, reports each item fixed, still valid or stale, and replies on the existing thread.
 
 ## Match the event to the verdict
 
@@ -66,9 +71,17 @@ instead of disappearing: name the commit, say what it does and where that change
 at `COMMENT` when the body carries only asks. A cross-cutting ask parked in an inline comment on an
 unrelated hunk reads as a nit on that line and is lost.
 
+Every finding opens with its severity — `[High] …`, `[Low] — …` — in the body and on every inline comment
+alike. A comment without one is graded by the review's verdict instead of its own consequence, so a silent
+truncation reads as a nit beside it.
+
+A finding with no changed line to sit on is dropped, or asked once in the body. Listing it under an
+unanchored heading gives the author nothing to resolve: there is no line for a disposition to attach to, so
+it stays open however the code changes.
+
 ## Every anchor must sit inside a hunk
 
-GitHub rejects a comment on a line outside the diff's hunks. A pre-existing line in a modified file passes an at-head check and still fails the post.
+GitHub rejects a comment on a line outside the diff's hunks. A pre-existing line in a modified file passes an at-head check and still fails the post. Derive the anchor with one scripted read of `pulls/<n>/files`: position to `@@ +c,d @@` to added-line offset, and have the script print the anchor it will send before anything posts. Post the review as its own call, and run a follow-up trigger as a separate call after a successful POST.
 
 ```
 git diff <base>...<head> -U0 -- <path>
@@ -92,8 +105,9 @@ Re-read `pulls/N/comments`, filter by `pull_request_review_id` for a review, and
 gh api -X POST repos/OWNER/REPO/pulls/N/reviews -f event=APPROVE -f commit_id=<head>
 ```
 
-- Send no `body`; the review lands with an empty body.
+- Send a `body` that names the reviewed head and what the pass verified. An approval with an empty body cannot be told apart from an approval nobody read, and it leaves the next reader with no head to compare against.
 - Before approving, confirm the pull request is open and unmerged (`state`, `mergedAt`) and that you are not its author, because GitHub rejects a self-approval.
+- Approve only at a head where the pass holds no open ask. One finding still open turns the event into `COMMENT` or `REQUEST_CHANGES`; an approval that lands beside a review of the same head listing findings is read as a contradiction, and the next reader has to reconcile two events that disagree about the same commit.
 - A bot author (an `app/...` login) does not block approval.
 - `merged` is not a valid field; read `mergedAt`.
 

@@ -13,7 +13,7 @@ Send exactly one principles pass, scoped to the whole changed-file set. Send one
 | Principles | the principle list carried in its brief, plus `references/review-rubric.md` for the return record | the whole changed-file set |
 | Ruby and Rails | `references/ruby-and-rails-review.md`, which routes to `references/ruby-and-rails/` | migrations, models, jobs, controllers, policies, services, serializers |
 | Leave domain | `references/leave-domain-review.md` | any leave surface: balances, accrual, requests, categories, payroll sync, reporting |
-| Reports domain | `references/reports-domain-review.md` | report access and tenant scoping, report lifecycle, widget data and filters, exports, custom reports (BYOR) across main app, reports-service and the canvas, `ReportsData` sync, reports-service catalog, query modules and engines, the frontend reports module |
+| Reports domain | `references/reports-domain-review.md`, which routes to `references/reports-domain/` | report access and tenant scoping, report lifecycle, widget data and filters, exports, custom reports (BYOR) across main app, reports-service and the canvas, `ReportsData` sync, reports-service catalog, query modules and engines, the frontend reports module |
 | Shared frontend | `references/frontend-shared-review.md` | state, effects, identity and tenant scoping, flags, types, accessibility, tests |
 | Web | `references/frontend-review.md` | React components, Hero Design, forms and tables, i18n, routing, web tests |
 | React Native | `references/mobile-review.md` | navigation and lifecycle, offline and sync, native behaviour |
@@ -32,7 +32,7 @@ Read <reference path> and apply it.
 Primary coding principles: <the list, principles pass only>
 Base <base>. Merge base <merge base>.
 Your files: <the changed files this pass owns>.
-Budget: 60 tool calls. At call 50, stop reading and write your report.
+Budget: 60 tool calls or 25 minutes, whichever comes first. At call 50, stop reading and write your report.
 Reading boundary: read only the files above at the pinned commit, plus an exact-path read
 for a caller, sibling, or spec that a finding needs. No repository-wide recursive search,
 no network fetch, no package install, no dependency source tree. Read no gem's source
@@ -44,7 +44,7 @@ Return candidate findings only: path:line, expected behaviour, observed behaviou
 consequence, the source line you read, and your confidence. Quote the source line beside
 every finding. Do not write files, do not post, do not grade severity, do not state a
 verdict. If the reference or a file you need cannot be read, name it and stop.
-Close with: calls_used, stopped_because (done | budget), unread.
+Close with: calls_used, elapsed_minutes, stopped_because (done | budget | deadline), unread.
 ```
 
 Six things the brief must not leave out:
@@ -52,7 +52,7 @@ Six things the brief must not leave out:
 - The head commit, never a branch name. A delegate that resolves `development` reviews a different tree from yours, and its findings cannot be reproduced at the pin.
 - The reference path for a domain pass, not the rules. A delegate briefed with the rules paraphrases them, and its findings stop being checkable against the file.
 - The principle list for the principles pass, and only that. It is the one pass whose subject is the list itself.
-- The budget and the call at which the pass stops reading. Size it above the change: a starved pass returns a partial list that reads like a complete one, and an absent budget returns a pass that explores until its context fills. A generous budget still ends a pass that would otherwise run for hours.
+- The budget and the call at which the pass stops reading, and the wall-clock limit beside them. Size it above the change: a starved pass returns a partial list that reads like a complete one, and an absent budget returns a pass that explores until its context fills. A generous budget still ends a pass that would otherwise run for hours, and a call budget with no deadline ends the pass only after it has spent every call slowly.
 - The reading boundary, as the changed files plus the exact-path allowance and the one named library exception. A delegate given no boundary keeps exploring until its context fills, and an unbounded pass costs tens of minutes on a single-digit-file change. Close the boundary against the network in the same sentence: a delegate with no stated limit fetches a library's source to settle a framework-semantics question, and one such excursion downloaded a gem release into a scratch directory while the answer was already in the repository.
 - The machine-checkable exclusion, as its own sentence. Test execution, lint, and type-check results are CI's, so the brief names them as out of scope. Without that sentence a pass spends its budget repeating the pipeline and returns naming and formatting findings that CI already decided.
 
@@ -70,13 +70,17 @@ Read, Grep, and Glob. No Bash, no Edit, no Write, no notebook or agent tools.
 
 A delegate that wants a command names it in its return line and the main thread runs it. That keeps the delegate read-only, keeps its cost predictable, and keeps every write in the review under the operator's approval.
 
+When the harness refuses a call, do not reword it. Record the refusal, the tool, and the rule that fired as the evidence gap for the claim the call was going to settle, then stop that line of enquiry. A retry changes what is being asked, not how it is phrased, and a finding that rests on the refused call is not a finding.
+
 The reading boundary is a rule in the brief, and the narrow toolset is the second check on it. Neither replaces the acceptance rule below: a candidate that cannot be reproduced at the pin is dropped whether or not the delegate stayed inside its boundary.
 
 ## Return and acceptance
 
+- A return opens with the head sha it read and one line naming what it did not read or did not run. Every finding below that header is pinned to a revision; a return without it is graded against an unknown commit and is re-briefed rather than accepted.
 - Treat every returned finding as a hypothesis. It enters the report only when you reproduce the quoted line at the head commit yourself.
 - Read `stopped_because` and `unread` before the findings. A pass that stopped at its budget answers on what it read, not on the change, so its silence about a surface is not evidence that the surface is clean. A return that omits `calls_used`, `stopped_because`, or `unread` is `partial` by definition, because there is no way to tell a complete pass from a truncated one.
 - Drop a finding that arrives without a quoted line, a resolvable path, or an observed behaviour that differs from the expected one. Record the drop and its reason in the step ledger; a silent drop is indistinguishable from a pass that never ran.
+- Drop a candidate whose body is a request to confirm or verify something the delegate did not read — "confirm the registry carries `hr_position`", "verify the placeholder is present", "check whether the selector can return `undefined`". A question the delegate could have settled with one exact-path read is not a finding; it is an unread surface, and it goes in `unread` with the path that would settle it. The same applies to a candidate that names a consequence it cannot demonstrate ("this could under-state by a cent", "this may cause misalignment"): a consequence the delegate cannot point at in the code is a hypothesis about the code, not a finding about it.
 - When a delegate raises a finding you already wrote, record it once and raise its confidence, noting that both passes found it.
 - A delegate that returns nothing is recorded as "no candidate findings" with the files it read, the calls it used, and the model that ran.
 - A delegate that did not read its reference, reviewed a different commit, or returned a summary instead of findings gets one corrected brief. A second failure is recorded as `partial` with the reason, and the step is not claimed complete.
@@ -91,6 +95,6 @@ One line per pass, in the step ledger for Step 3:
 3  domain        ruby-and-rails  haiku-5-5/hi  4f2a91c  11 files  4 candidates, 2 kept, 2 dropped (<reasons>)  58/60 calls, budget
 ```
 
-- The line carries eight fields, in this order: the step (`3`), the pass (`principles` or `domain`), the domain (`-` for the principles pass), the model and effort (`haiku-5-5/hi`, `haiku-5-5/default`, or `same-model`), the head sha at seven characters, the files the pass read as `N files`, the candidate line as `N candidates, K kept, D dropped (<reasons>)`, and the calls used as `N/budget`, with `, budget` appended when the pass stopped at its call rather than at its conclusion.
+- The line carries eight fields, in this order: the step (`3`), the pass (`principles` or `domain`), the domain (`-` for the principles pass), the model and effort (`haiku-5-5/hi`, `haiku-5-5/default`, or `same-model`), the head sha at seven characters, the files the pass read as `N files`, the candidate line as `N candidates, K kept, D dropped (<reasons>)`, and the calls used as `N/budget`, with `, budget` or `, deadline` appended when the pass stopped at a limit rather than at its conclusion.
 
 A Step 3 line that names no model, no commit, no counts, and no call count is not a record of a pass.
