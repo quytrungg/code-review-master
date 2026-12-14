@@ -1,7 +1,7 @@
 ---
 name: code-review
 description: "Use when reviewing a pull request to standard. Runs in Claude Code with a Haiku reviewer delegated for each domain, in parallel with a principles pass."
-version: 1.35.0
+version: 1.37.0
 license: MIT
 ---
 
@@ -43,7 +43,6 @@ Load a reference once per review, at the step that needs it. Loading every refer
 - **Anything a CI job decides is out of scope.** Do not run the test suite, a linter, or a type-checker, and do not raise a finding that a naming, formatting, cop, or type rule would produce. Read the pipeline's own result when a claim depends on it, and report only what CI cannot decide.
 - Keep questions, assumptions, and verification gaps in their own section, never mixed into the findings.
 - A claim that did not survive its check is not a finding. It moves to the questions section with the observation that would settle it, or it is dropped with the reason in the ledger. A published hedge is read as an assertion, so no finding carries one.
-- A finding names a consequence it can point at in the code: the record that is dropped, the value that is mis-typed, the page that is over-fetched, the contract a consumer can no longer read. An observation whose consequence is "this could be wrong if something else is true" is a question, not a finding, and it goes in the questions section with the read that would settle it. A finding that asks the author to confirm a fact the reviewer could have read is the same shape and is dropped.
 - Open the review file with a step ledger: Steps 0 to 6 and the posting step, each marked `run`, `partial`, `skipped`, or `read` with the reason, plus the head commit it ran against. A step that disappears without a line in the ledger is exactly the defect the ledger exists to catch. When a caller caps the reply below the ledger's size, write the ledger and the corpus statement to the review file and open the reply with `ledger: <path>`; a reply carrying neither is marked `partial`.
 - Call a claim verified only when the check ran against the reviewed head and you can name the command or the file you read.
 - State the corpus the pass did not open: sibling or stacked pull requests on the same ticket, other layers of the change, and any changed surface the pass excluded. Silence about a sibling reads as coverage of it.

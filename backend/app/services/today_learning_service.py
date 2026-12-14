@@ -284,7 +284,9 @@ async def learn(
     bundle = skill_loader.load_bundle(
         language_hints([row["file_path"] for row in findings]), root=info.path
     )
-    system_prompt = prompts.build_discussion_system_prompt(bundle.text)
+    # Not the discussion prompt: this pass answers with a JSON document, and Claude has no `json_mode`
+    # flag to force that, so the system prompt has to carry the role and the rules (phase 80).
+    system_prompt = prompts.build_learning_system_prompt(bundle.text)
     user_prompt = prompts.build_today_learning_prompt(day, findings)
 
     settings = get_settings()
@@ -329,7 +331,11 @@ async def learn(
                 foundation_id,
                 [
                     skills_service.FileChange(
-                        file_path=update["file"], action="update", content=update["content"]
+                        # `modify` is what `apply_file_changes` accepts; "update" was refused as an
+                        # unknown action, so every learned edit was marked "not applied" (phase 80).
+                        file_path=update["file"],
+                        action="modify",
+                        content=update["content"],
                     )
                     for update in updates
                 ],
@@ -354,6 +360,10 @@ async def learn(
             _suggestion_markdown(day, model.id, learning, hub_body), encoding="utf-8"
         )
         learning.suggestion_path = str(target.relative_to(Path(__file__).resolve().parents[3]))
+    except ValueError:
+        # A suggestion directory outside the repository (a test's tmp_path) is still written; it just
+        # has no repository-relative name to report.
+        learning.suggestion_path = str(target)
     except OSError as exc:
         learning.warnings.append(f"The suggestion file could not be written: {exc.strerror or exc}.")
 

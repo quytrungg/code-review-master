@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 from app.services.diff_parser import parse_diff
-from app.services.prompts import build_user_prompt, render_file_block
+from app.services.prompts import (
+    build_system_prompt,
+    build_user_prompt,
+    render_file_block,
+)
 from app.services.pull_request import PullRequestInfo
 from tests.test_review_units import build_diff, files_of
 
@@ -100,3 +104,17 @@ def test_a_budget_too_small_for_the_files_reports_what_was_dropped():
     assert built.omitted and built.omitted[0].startswith("app/services/mod_00.py")
     assert "NOTE: the diff was truncated to fit the model context." in built.text
     assert "further hunk(s) of this file omitted" in built.text
+
+
+def test_the_output_contract_outranks_a_standards_reply_format():
+    """The standards are written for a review file and a thread; here the reply is the whole output.
+
+    Without that line a model opened its review with the standards' step ledger and returned no
+    JSON at all (review 225), which the parser rejects as "no parsable JSON".
+    """
+    prompt = build_system_prompt("# Review standards\n\nOpen the review file with a step ledger.")
+
+    assert "# How to use the standards" in prompt
+    assert "the contract wins" in prompt
+    assert prompt.index("# How to use the standards") < prompt.index("# Output contract")
+    assert "Return ONLY a JSON object" in prompt

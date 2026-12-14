@@ -75,7 +75,7 @@ not the PR author's: the header shows a `Turn N` badge, each published round rec
 `published_turn` (shown as `turn N` on the round in the app), and the comment body carries only an
 invisible `<!-- cr-turn:N review:ID -->` marker — nothing a reader sees.
 
-Review ingest has its own output budget (`LLM_REVIEW_MAX_TOKENS`, default `8192`) and disables reasoning on the OpenCode relay, so a reasoning model spends the call writing findings instead of deliberation.
+Review ingest has its own output budget (`LLM_REVIEW_MAX_TOKENS`, default `32768`) and disables reasoning on the OpenCode relay, so a reasoning model spends the call writing findings instead of deliberation. Claude gets the same treatment through `CLAUDE_THINKING=disabled`: a thinking model charges its deliberation to the same budget and can otherwise return no findings at all.
 
 ## Requirements
 

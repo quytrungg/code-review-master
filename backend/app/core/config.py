@@ -54,8 +54,18 @@ class Settings(BaseSettings):
     claude_oauth_token_url: str = "https://console.anthropic.com/v1/oauth/token"
     claude_oauth_redirect_uri: str = "https://console.anthropic.com/oauth/code/callback"
     claude_oauth_scopes: str = "org:create_api_key user:profile user:inference"
-    # Budgets. The skill library is far larger than a prompt, so it is sampled by relevance.
-    skills_max_chars: int = 80_000
+    # Claude's newer generations think before answering, and the thinking tokens are charged to
+    # `max_tokens` — a review call could spend the entire budget (8192, then 32768 in phase 79)
+    # deliberating and return no text at all. "disabled" sends `thinking: {"type": "disabled"}` on
+    # every Claude request; "default" omits the field and leaves the model's own choice in place.
+    # The other providers have their own knobs (`LLM_*_REASONING_EFFORT`); this is Claude's.
+    claude_thinking: str = "disabled"
+    # Budgets. The skill library is far larger than a prompt, so it is sampled by relevance: the entry
+    # file, the review contract, the changed stack's router, then the domain files that matched the
+    # changed paths. Raised from 80,000 in phase 81, where the two frontend files alone (40,609 +
+    # 42,552) could never fit beside the contract, so a React change shipped without the rules that say
+    # how this repository writes a React claim.
+    skills_max_chars: int = 120_000
     diff_max_chars: int = 60_000
 
     # Skill library source (phase 62). The default review-skill library can be refreshed from a git
@@ -74,11 +84,14 @@ class Settings(BaseSettings):
     # Upper bound on findings stored for one review, highest severity first: several parts can each
     # return a full set, and a review nobody can read is not a better review.
     review_max_findings: int = 60
-    llm_max_tokens: int = 4096
+    llm_max_tokens: int = 16384
     # Review ingest (phase 51): a reasoning model can spend the shared budget before writing the
     # findings JSON and return empty content with `finish_reason: length` (review 24). Reviews get
     # their own floor; `reasoning_effort: none` is sent only to the OpenCode relay, which accepts it.
-    llm_review_max_tokens: int = 8192
+    # It outgrew the shared default in phase 79: a truncated chat call costs a message, a truncated
+    # ingest costs the whole review (`failed`, every finished part discarded), so ingest gets the
+    # largest budget. `claude-haiku-5-5` accepts 64000 here; 32768 is the working headroom.
+    llm_review_max_tokens: int = 32768
     llm_review_reasoning_effort: str = "none"
     # Skill evolution (phase 34): the meta-analysis reads the foundation's rules and the last
     # 30 days of review history. Both are capped so one prompt cannot outgrow the context.
@@ -87,7 +100,7 @@ class Settings(BaseSettings):
     # The evolve answer is a JSON document of file edits, not a short review finding, and a
     # reasoning model can spend the whole shared budget before writing it (phase 50). It gets its
     # own floor; `reasoning_effort: none` is sent only to the OpenCode relay, which accepts it.
-    llm_evolve_max_tokens: int = 8192
+    llm_evolve_max_tokens: int = 32768
     llm_evolve_reasoning_effort: str = "none"
     # Local CLI-agent sessions (phase 48). One location per tool; unset resolves to the operator's
     # home directory. The caps keep one scan bounded: only the newest files inside the window are

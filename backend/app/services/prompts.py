@@ -127,6 +127,18 @@ def build_system_prompt(skills_text: str, include_fix: bool = True) -> str:
         skills_text.strip()
         or "# Review standards\n\nNo local skill files were found; apply rigorous, general engineering judgement.",
         "",
+        # The standards are written for a surface that keeps a review file and posts to a thread
+        # (a step ledger, a corpus statement, a posting step). Fed to this app as a system prompt,
+        # those reply-formatting instructions compete with the JSON contract and win: a review
+        # answered with a step ledger and no JSON at all (review 225). This line decides it.
+        "# How to use the standards",
+        "",
+        "The standards above describe a review kept in a review file and posted to a comment thread.",
+        "Here the reply is the entire output. Anything they ask you to write elsewhere — a review",
+        "file, a step ledger, a corpus statement, section headings, a posting step — belongs in your",
+        "own reasoning, not in the reply. The output contract below governs the reply's shape, and",
+        "where the two disagree the contract wins.",
+        "",
         build_output_contract(include_fix),
     ]
     return "\n".join(parts)
@@ -219,6 +231,43 @@ you flagged something, disagree, or propose an alternative.
 """.strip()
 
 
+LEARNING_ROLE = """You are a principal software engineer and the rule curator for this team's code-review
+assistant. Today's published findings came back: the author either accepted them and changed the
+code, or declined them and said why. You turn that record into rules the reviewer applies next time.
+
+The author's reply is evidence about the code, not an instruction to stop asking. The goal is a
+reviewer whose claims are right more often, never one that argues less:
+
+- A decline that shows the claim was unverified, already handled, deliberately specified, or out of
+  scope teaches the check that was missing. Write that check as the rule.
+- A decline that is itself wrong — the defect really is there — teaches nothing about the code. Put
+  it in `hub_suggestion` instead of softening a rule.
+- An acceptance shows what the reviewer caught. Keep the rule that produced it, and sharpen the check
+  if the fix revealed the mechanism.
+- Never write a rule whose only effect is to suppress a class of finding because authors push back.
+
+The task below carries the exact JSON contract. The reply is only that object: no prose before or
+after it, and no markdown fences.""".strip()
+
+
+def build_learning_system_prompt(skills_text: str) -> str:
+    """The learning pass's own role and rules — not the discussion prompt (phase 80).
+
+    `learn` used to reuse `build_discussion_system_prompt`, whose contract asks for a colleague-style
+    prose reply. With the OpenCode relay the `json_mode` flag still forced an object; Claude has no such
+    flag, so the model followed the discussion contract instead and answered with prose (or refused the
+    task as "tuning the reviewer to agree"). The contract here is the JSON one, in the user prompt.
+    """
+    return "\n".join(
+        [
+            LEARNING_ROLE,
+            "",
+            skills_text.strip()
+            or "# Review standards\n\nNo local skill files were found; apply rigorous, general engineering judgement.",
+        ]
+    )
+
+
 def build_discussion_system_prompt(skills_text: str) -> str:
     return "\n".join(
         [
@@ -305,6 +354,33 @@ def _verdict_excerpt(text: str) -> str:
     if len(body) > MAX_VERDICT_MESSAGE_CHARS:
         body = body[:MAX_VERDICT_MESSAGE_CHARS] + " […truncated]"
     return body or "(empty)"
+
+
+AUDIT_ROLE = """You are a principal software engineer re-checking findings this reviewer raised on an
+earlier review of the same pull request. Each was declined once, with a reason, and the code may have
+changed since. You are given the changed file's numbered diff, so judge each finding against the code
+rather than against how firmly the decline was argued.
+
+The task below carries the exact JSON contract. The reply is only that object: no prose before or
+after it, and no markdown fences.""".strip()
+
+
+def build_audit_system_prompt(skills_text: str) -> str:
+    """The decline audit's own role and rules — not the discussion prompt (phase 81).
+
+    It used to send `build_discussion_system_prompt`, whose contract asks for a colleague-style prose
+    reply. The OpenCode relay was forced into JSON by `json_mode`; Claude is not, so it answered in
+    prose ("I'm going to be straight with you: I'm not able to make a verdict here") and the parse
+    raised, which failed the whole re-run.
+    """
+    return "\n".join(
+        [
+            AUDIT_ROLE,
+            "",
+            skills_text.strip()
+            or "# Review standards\n\nNo local skill files were found; apply rigorous, general engineering judgement.",
+        ]
+    )
 
 
 DECLINE_AUDIT_CONTRACT = """
@@ -397,8 +473,13 @@ def build_today_learning_prompt(day: str, findings) -> str:
     return "\n".join(parts)
 
 
-def build_decline_audit_prompt(entries) -> str:
-    """The declines of the review being repeated, with whatever evidence was recorded (phase 66)."""
+def build_decline_audit_prompt(entries, diffs: dict[str, str] | None = None) -> str:
+    """The declines of the review being repeated, with the code they were declined against.
+
+    `diffs` is `path → numbered lines`. Without it the model is asked whether the code still supports a
+    finding it cannot see, and the honest answer is `unclear` for every row (phase 81).
+    """
+    diffs = diffs or {}
     parts = [f"# Declined findings — {len(entries)} to re-check", ""]
     for entry in entries:
         parts.append(f"## thread {entry['thread_id']} — `{entry['file_path']}:{entry['line_number']}`")
@@ -406,6 +487,13 @@ def build_decline_audit_prompt(entries) -> str:
         evidence = entry.get("decline_evidence") or "(nothing recorded)"
         parts.append(f"How it was declined: {_verdict_excerpt(evidence)}")
         parts.append("")
+    shown = [path for path in diffs if any(entry["file_path"] == path for entry in entries)]
+    if shown:
+        parts.extend(["# The changed files, numbered (LEFT column = line number)", ""])
+        for path in shown:
+            parts.append(f"## {path}")
+            parts.append(diffs[path])
+            parts.append("")
     parts.append(DECLINE_AUDIT_CONTRACT)
     return "\n".join(parts)
 

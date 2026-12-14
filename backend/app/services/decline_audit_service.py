@@ -40,6 +40,9 @@ AUDIT_BATCH = 20
 MAX_AUDITED = 200
 # Findings longer than this are excerpted rather than skipped — the anchor is what matters.
 MAX_FINDING_CHARS = 700
+# One changed file's numbered lines, per audited entry. A large diff must not crowd out the contract,
+# and 8,000 characters is the hunk window these findings are anchored to.
+AUDIT_FILE_MAX_CHARS = 8_000
 
 OUTCOME_CORRECT = "correct"
 OUTCOME_REOPEN = "reopen"
@@ -297,7 +300,23 @@ async def audit(db: Session, review: CodeReview, *, files) -> str | None:
     except skills_service.SkillError:
         bundle = skill_loader.load_bundle(language_hints([entry["file_path"] for entry in entries]))
 
-    system_prompt = prompts.build_discussion_system_prompt(bundle.text)
+    system_prompt = prompts.build_audit_system_prompt(bundle.text)
+    # The model can only judge a decline against the code, so the changed files go with the batch. One
+    # entry's file is rendered once, capped so a large diff cannot crowd out the contract.
+    diffs: dict[str, str] = {}
+    for entry in entries:
+        path = entry["file_path"]
+        if path in diffs:
+            continue
+        for file in files:
+            if file.path == path:
+                render = getattr(file, "render_numbered", None)
+                if render is None:
+                    break
+                rendered = render()
+                cap = AUDIT_FILE_MAX_CHARS
+                diffs[path] = rendered if len(rendered) <= cap else rendered[:cap] + "\n[… truncated …]"
+                break
 
     rows: list[dict] = []
     batches = _batches(entries, AUDIT_BATCH)
@@ -307,13 +326,15 @@ async def audit(db: Session, review: CodeReview, *, files) -> str | None:
                 credentials,
                 model,
                 system_prompt,
-                prompts.build_decline_audit_prompt(batch),
+                prompts.build_decline_audit_prompt(batch, diffs),
                 json_mode=True,
                 purpose=LLMPurpose.VERDICT,
                 review_id=review.id,
             )
+            assessed = llm_service.extract_json_document(outcome.text)
         except (LLMError, keys_service.KeyError) as exc:
-            # One batch failing must not throw away the ones already answered.
+            # One batch failing must not throw away the ones already answered, and an unparsable answer
+            # is that batch failing — the audit is advisory, the re-run's findings are not (phase 81).
             logger.info(
                 "Decline audit batch %d/%d failed for review %s: %s",
                 number,
@@ -322,7 +343,7 @@ async def audit(db: Session, review: CodeReview, *, files) -> str | None:
                 exc,
             )
             continue
-        rows.extend(_merge(batch, llm_service.extract_json_document(outcome.text)))
+        rows.extend(_merge(batch, assessed))
 
     if not rows or not any(row["outcome"] != OUTCOME_UNCLEAR for row in rows):
         # Every answer unusable: record nothing rather than a list of "unclear" that reads as a result.
