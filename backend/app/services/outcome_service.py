@@ -23,9 +23,12 @@ from app.services import keys_service, vcs
 
 logger = logging.getLogger(__name__)
 
-# A verdict arrives in the first sentence, sometimes after markdown decoration.
+# A verdict arrives in the first sentence, sometimes after markdown decoration, and the author
+# sometimes labels it first ("Tag colours: accepted."). One short label ending in a colon is
+# allowed before the word; anything longer is prose that happens to contain it.
 _VERDICT = re.compile(
-    r"^[\s>*_#`\-]*\**\s*(partially accepted|partly accepted|accepted|declined)\b[.\s:*_]*",
+    r"^[\s>*_#`\-]*\**\s*(?:[^:.\n]{1,40}:\s*)?"
+    r"(partially accepted|partly accepted|accepted|declined|rejected)\b[.,;:\s*_—–-]*",
     re.IGNORECASE,
 )
 MAX_REASON_CHARS = 400
@@ -49,7 +52,8 @@ def parse_verdict(body: str) -> tuple[str, str]:
     if match is None:
         return "unclear", text[:MAX_REASON_CHARS]
     word = match.group(1).lower()
-    verdict = "declined" if word.startswith("declin") else "accepted"
+    # `Rejected, no change needed.` is a decline; the author is refusing the finding, not the reply.
+    verdict = "declined" if word.startswith(("declin", "reject")) else "accepted"
     return verdict, text[match.end() :].strip()[:MAX_REASON_CHARS]
 
 

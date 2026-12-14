@@ -367,7 +367,7 @@ Backend reads `backend/.env` (see `backend/.env.example`). Every value has a wor
 | `CLAUDE_OAUTH_REDIRECT_URI` | `https://console.anthropic.com/oauth/code/callback` | The paste-the-code redirect the client is registered with. |
 | `CLAUDE_OAUTH_SCOPES` | `org:create_api_key user:profile user:inference` | Scopes requested at sign-in. |
 | `LLM_TIMEOUT_S` | `180` | One model call (local models can be slow). |
-| `SKILLS_MAX_CHARS` | `80000` | System-prompt budget for the skill library. |
+| `SKILLS_MAX_CHARS` | `120000` | System-prompt budget for the skill library. |
 | `DIFF_MAX_CHARS` | `60000` | Diff budget for a whole review. Past it the change is reviewed in parts instead of being truncated. |
 | `REVIEW_UNIT_CHARS` | `25000` | Rendered characters per part once a diff exceeds `DIFF_MAX_CHARS`. Files are never split; one file larger than a part gets a part of its own. |
 | `LLM_REVIEW_CONCURRENCY` | `3` | Parts reviewed at once. Raise it for a hosted provider, lower it for a single local GPU. |
@@ -376,10 +376,11 @@ Backend reads `backend/.env` (see `backend/.env.example`). Every value has a wor
 | `WATCH_TICK_SECRET` | unset | Shared secret for `POST /api/watches/tick`. Unset disables the endpoint (`503`), which is what makes it safe to expose. |
 | `WATCH_MAX_CHECKS_PER_TICK` | `20` | Watches examined per tick, oldest check first. |
 | `WATCH_MAX_REVIEWS_PER_TICK` | `2` | Delta reviews started per tick, so one cron invocation stays inside `maxDuration`. |
-| `LLM_MAX_TOKENS` | `4096` | Default output cap for one model call (Claude and OpenAI-compatible transports). |
-| `LLM_REVIEW_MAX_TOKENS` | `8192` | Output cap for every review-ingest call, including each part of a large diff. A reasoning model can otherwise spend the shared cap before writing the findings JSON. |
+| `CLAUDE_THINKING` | `disabled` | Sends `thinking: {type: disabled}` on every Claude request. Claude's newer generations think before answering and the thinking tokens are charged to `max_tokens`, so a review call can spend the whole budget deliberating and return no text block. `default` omits the field and leaves the model's own choice (and its cost) in place. |
+| `LLM_MAX_TOKENS` | `16384` | Default output cap for one model call (Claude and OpenAI-compatible transports). |
+| `LLM_REVIEW_MAX_TOKENS` | `32768` | Output cap for every review-ingest call, including each part of a large diff. The largest budget of the three: a truncated ingest fails the whole review, where a truncated chat call costs a message. |
 | `LLM_REVIEW_REASONING_EFFORT` | `none` | `reasoning_effort` sent to the OpenCode relay for review ingest, so the findings keep the output budget. Empty omits the field; other providers are unaffected. |
-| `LLM_EVOLVE_MAX_TOKENS` | `8192` | Output cap for the skill-evolution analysis, which returns a JSON document of file edits rather than a short finding. |
+| `LLM_EVOLVE_MAX_TOKENS` | `32768` | Output cap for the skill-evolution analysis, which returns a JSON document of file edits rather than a short finding. |
 | `LLM_EVOLVE_REASONING_EFFORT` | `none` | `reasoning_effort` sent to the OpenCode relay for the evolve call, so a reasoning model does not spend the answer's budget thinking. Empty omits the field; other providers are unaffected. |
 
 ### Credential encryption

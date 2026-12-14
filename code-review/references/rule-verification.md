@@ -23,6 +23,7 @@ the one shape an implementer can act on.
 ## Anchors and counts
 
 - Reproduce each cited `path:line` at the reviewed head.
+- A finding about a payload field, parameter name, error shape or permission quotes the artefact that settles it — the serializer, the route, the service or the plan entry — and a claim whose source is unread is raised as a question, marked as one.
 - Recount every number the report states (keys in a shape, files, lines) with a bounded command over the head copy. A claim that says 23 keys for a 22-key hash will also misjudge a parity claim resting on the same count.
 - Check a cited line number against the file's length first. A citation past EOF means the diff was read, not the file, and the finding needs re-anchoring.
 

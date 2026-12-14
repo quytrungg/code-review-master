@@ -9,6 +9,7 @@ arrived today is today's correction.
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
@@ -22,7 +23,7 @@ from app.models.review import (
     ThreadRound,
     ThreadStatus,
 )
-from app.services import outcome_service, skills_service, today_learning_service
+from app.services import outcome_service, prompts, skills_service, today_learning_service
 
 
 def _review(threads, *, created: datetime | None = None) -> SimpleNamespace:
@@ -92,6 +93,26 @@ def test_a_verdict_is_read_from_the_first_word_of_the_reply():
     )
     assert outcome_service.parse_verdict("Partially accepted — the naming is fine.")[0] == "accepted"
     assert outcome_service.parse_verdict("Looks good to me")[0] == "unclear"
+
+
+def test_the_verdict_survives_a_label_and_reads_rejected_as_a_decline():
+    """Both wordings arrived today (reports-service#1700, frontend-core#74917) and were read as unclear."""
+    verdict, reason = outcome_service.parse_verdict(
+        "**Rejected, no change needed.** - `parse_time` already rescues `ArgumentError`."
+    )
+    assert verdict == "declined"
+    assert "parse_time" in reason
+    assert outcome_service.parse_verdict("Tag colours: accepted. The tags are now grey.") == (
+        "accepted",
+        "The tags are now grey.",
+    )
+    # Prose that mentions the words is not a verdict, and a "needs clarification" reply is neither.
+    assert outcome_service.parse_verdict(
+        "Needs clarification. Not changed in this turn: test hygiene."
+    )[0] == "unclear"
+    assert outcome_service.parse_verdict(
+        "The orange suggestion was rejected because it conflicts with the palette; we kept grey."
+    )[0] == "unclear"
 
 
 def test_a_reply_is_matched_to_its_root_and_our_own_follow_up_is_ignored():
@@ -276,3 +297,83 @@ def test_the_endpoint_returns_the_summary_with_the_verdicts(client, monkeypatch)
     assert body["edits"][0]["status"] == "applied"
     assert body["verdicts"][0]["answer"] == "By design."
     assert body["suggestion_path"].startswith("docs/suggestions/")
+
+
+def test_the_learning_pass_has_its_own_role_and_not_the_discussion_contract():
+    """Claude has no `json_mode`, so the reject-it-or-write-prose fallback came from the system prompt."""
+    prompt = prompts.build_learning_system_prompt("# Review standards\n\nrule one")
+
+    assert "rule curator" in prompt
+    assert "evidence about the code, not an instruction to stop asking" in prompt
+    assert "Never write a rule whose only effect is to suppress" in prompt
+    assert "no markdown fences" in prompt
+    assert "rule one" in prompt
+    # The discussion contract asks for prose; it must not be what this pass is told.
+    assert "discussing a code review finding with a colleague" not in prompt
+
+
+def test_applying_a_learned_edit_uses_the_action_the_write_path_accepts(tmp_path, monkeypatch):
+    """`apply_file_changes` only knows modify/create/delete; an "update" action lost every edit."""
+    rows = [
+        {"root_id": 1, "review_id": 7, "file_path": "a.tsx", "line_number": 1,
+         "finding": "**Low.** weak spec", "outcome": "declined", "answer": "Declined. Covered.",
+         "author": "author"},
+    ]
+    document = {
+        "lessons": [{"rule": "Check the spec's enclosing describe first.", "evidence": "a declined spec finding"}],
+        "edits": [{"file": "SKILL.md", "oldText": "rule one", "newText": "rule one, sharpened"}],
+        "hub_suggestion": "## Rule\n\nRead the scaffolding.",
+    }
+
+    async def fake_collect(_db, _user_id, **_kwargs):
+        return rows, []
+
+    async def fake_generate(*args, **kwargs):
+        return SimpleNamespace(text=json.dumps(document))
+
+    async def fake_credentials(*args, **kwargs):
+        return SimpleNamespace(provider="claude")
+
+    captured: list = []
+
+    def fake_apply(foundation_id, changes):
+        captured.extend(changes)
+        return [change.file_path for change in changes], tmp_path / "backup"
+
+    monkeypatch.setattr(today_learning_service, "collect", fake_collect)
+    monkeypatch.setattr(today_learning_service.llm_service, "generate", fake_generate)
+    monkeypatch.setattr(today_learning_service.keys_service, "credentials_for_provider", fake_credentials)
+    monkeypatch.setattr(
+        today_learning_service.skills_service,
+        "require_foundation",
+        lambda _id: SimpleNamespace(id="code-review", path=tmp_path),
+    )
+    monkeypatch.setattr(
+        today_learning_service.skills_service,
+        "read_foundation_files",
+        lambda _id: {"SKILL.md": "# Base\n\nrule one\n"},
+    )
+    monkeypatch.setattr(
+        today_learning_service.skill_loader,
+        "load_bundle",
+        lambda *a, **k: SimpleNamespace(text="# Review standards\n"),
+    )
+    monkeypatch.setattr(today_learning_service.skills_service, "require_writable", lambda: None)
+    monkeypatch.setattr(today_learning_service.skills_service, "apply_file_changes", fake_apply)
+    monkeypatch.setattr(
+        today_learning_service, "_suggestion_file", lambda day: tmp_path / f"suggestion-{day}.md"
+    )
+
+    learning = asyncio.run(
+        today_learning_service.learn(
+            _DB([]),  # type: ignore[arg-type]
+            user_id=1,
+            model_id="claude:claude-haiku-5-5",
+            foundation_id="code-review",
+            apply=True,
+        )
+    )
+
+    assert learning.edits == [{"file": "SKILL.md", "status": "applied"}]
+    assert [change.action for change in captured] == ["modify"]
+    assert "sharpened" in captured[0].content

@@ -25,6 +25,31 @@ Rules drawn from the review comments on merged `workflow-engine` pull requests i
   reviewer's ask is one shared base merged at load time (`merge_trigger_types` in
   `app/models/application/base.rb`), or a check that the copies agree.
 
+## Owners, versions and paging
+
+- A `dpf:` owner reference is not a member id. Passing one to a member-id lookup
+  (`get_members_by_legacy_ids`, a `subscribed` batch) produces ids the comparison can never match, so a
+  task that really does share a team is reported as `may_share_member` or unknown. Compare dynamic
+  references as their own case and keep the numeric ids for the lookup.
+- A full page returned without pagination metadata is unknown, not complete. `per: PER_PAGE` with no
+  `total_pages` stops after the first page and silently truncates a larger team, so the answer is unknown
+  and the finding says the metadata was missing — never that a full page is the whole set.
+- `WorkflowDefinition` is one row per workflow; versions live on states and actions and are read through
+  `for_version(parent.version)`. A "wrong parent version" claim quotes the `for_version` call it disputes,
+  not the memo key that happens to carry `parent.id`.
+- An existence check that raises before the dereference settles a nil-dereference claim.
+  `check_workflow_definition_exists!` raises `RecordNotFound` (404) before `workflow_definition.id`, so a
+  foreign-organisation id never reaches the line. Read the guard's raise, in order, before grading it.
+- A `guarded` wrapper rescues only the boundary failures it names — `EhProtobuf::BaseError`,
+  `GRPC::BadStatus`, `Timeout::Error`, `SystemCallError`. The narrow form is right: an unknown answer
+  becomes `may_share_member`, never a silent match. A "this rescue is too wide" finding names the
+  programming error it would swallow, not the rescue's existence.
+- Before reporting a missing gRPC deadline, read the client timeout the initializer already sets —
+  `config/initializers/grpc.rb` gives `EmploymentHero` 1s in production and 10s in development, with
+  `max_retries: 0`. A budget checked only before each call is a different claim.
+- A payload schema's `"type": "boolean"` rejects `null` and strings, so an optional boolean that is not
+  in `required` is not an unvalidated null; the handler and the snapshot treat only `== true` as on.
+
 ## Scheduled triggers are a narrow contract
 
 - A scheduled run carries **no request**. Every placeholder that needs the request — a URL, a submitter

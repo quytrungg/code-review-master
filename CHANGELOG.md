@@ -9,6 +9,162 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 82 — What the declines say, and a filter for the one that keeps coming back — 2026-12-14
+
+Plan: `docs/plans/phase_82_plan.md`. Analysis: `docs/analysis/2026-12-14-declined-findings.md`. No
+migration.
+
+**Added** — `docs/analysis/2026-12-14-declined-findings.md`: every one of today's 23 declines, read and
+classified. Two are another producer's (`<!-- guardrail-finding:ux/copy:… -->`) and are excluded. Of the
+21 that are ours: **9** were declined because the mechanism they called missing is already there (the
+guard that raises first, the initializer's timeout, the schema's `boolean`, the data flow), **8** because
+the ticket/AC/plan asks for the behaviour, **2** as intentional design, **2** because a rule the library
+already carries was ignored. **17 of 21 (81%) are evidence failures, not judgement failures** — the
+finding did not read the line that settles it, which is exactly what `rule-verification.md` and phase
+80's domain rules exist to prevent. The analysis names the honest next target: the two ignored rules,
+not another rewrite of the general ones.
+
+**Added** — `app/services/claim_filters.py`: a **known false claim filter** that drops a model finding
+the library already refutes, between anchoring and dedupe, and reports it in the review's notes. First
+entry: the `t` macro's missing import — declined on `frontend-core#74917` and re-raised in five
+consecutive re-runs with the rule in the prompt, in five different phrasings ("never imports it", "is
+not imported", "without a visible import", "imports nothing from the translation layer", "is not in
+scope"). A phrase list proved brittle, so the filter keys on the subject: the opening sentence must name
+the i18n macro *and* pair it with an import/scope/binding word, on a `.ts`/`.tsx`/`.js`/`.jsx` path. A
+finding that merely mentions `t` further down is untouched.
+
+**Known trade-off** — a finding that *opens* with the `t` observation and then pivots to something else
+is dropped whole. In every case so far the tail was a question ("Confirm the extracted message id…"),
+which the library forbids anyway, and the operator reads the opener as the `t` claim regardless. The
+module records this rather than hiding it.
+
+**Verified** — review 250 (`frontend-core#74917`, re-run of 229) publishes 17 findings, **none** of them
+the `t` claim, with `1 finding(s) were suppressed as known false claims: t-macro-import.` in its notes.
+`pytest -q` → 618 passed.
+
+---
+
+## Phase 81 — Make the rules the library already has reach the prompt — 2026-12-14
+
+Plan: `docs/plans/phase_81_plan.md`. No migration.
+
+**Changed** — **skill selection gives the changed stack's router a guaranteed, reserved turn.**
+`references/frontend-review.md` (40,609 bytes) could never fit beside the contract, so a frontend
+review shipped without the file that says how this repository writes a React claim, and review 229
+raised a `t` import that `frontend-review.md:95` already forbids. The loader now reserves part of the
+budget for the stack router (`STACK_SHARE`), ships it before the domain files that matched only the
+language, truncates it at a line boundary when it still does not fit (`MIN_TRUNCATE_CHARS` = 4,000;
+only the first router may be truncated), and drops zero-score filler once the budget is under
+pressure. `CORE_SHARE` 0.7 → 0.55 so the contract cannot crowd the router out. Measured on
+`frontend-core#74917`'s real 35-file hint set: 8 files including `frontend-review.md`, `heroflow.md`
+and the reports domain, where the same set previously carried neither a frontend nor a heroFlow rule.
+
+**Changed** — **`SKILLS_MAX_CHARS` default `80000` → `120000`.** Entry (24,962) + contract (~29,000) +
+the stack router (40,609) + the domain's own files only fits at 120,000. Cost is roughly 10,000 extra
+input tokens per reviewed part.
+
+**Fixed** — **the decline audit could fail a whole re-run.** It sent `build_discussion_system_prompt`
+(a prose contract) with a JSON task, and it never sent the code it asked the model to judge, so Claude
+answered "I'm not able to make a verdict here, because I wasn't given the code". The unparsable answer
+then escaped the per-batch guard, which left review 240 `running` — the one state a review must never
+stay in. The audit now has its own role prompt (`build_audit_system_prompt`), carries each changed
+file's numbered lines (`AUDIT_FILE_MAX_CHARS` = 8,000), and parses inside the guard that already
+tolerates a failed batch.
+
+**Fixed** — the `t` rule now states the mechanism: the build injects `t` into every module, so no file
+provides it and none needs to, and neither "`t` is not imported" nor "`t` may be out of scope here" is
+reportable.
+
+**Known, and not a loading problem any more** — the model still files a Low note about `t` convention
+in review 246 ("The SWC build injects it, so the call is not broken, but…"). With the rule in the
+prompt, that is model compliance, and prose has hit its limit; the next step is a regression set of
+declined findings to run on every change.
+
+---
+
+## Phase 80 — Learn today's answers into the library — 2026-12-14
+
+Plan: `docs/plans/phase_80_plan.md`. No migration.
+
+**Added** — `references/workflow-engine/definitions-and-applications.md` gains **Owners, versions and
+paging**, seven rules the day earned: a `dpf:` owner reference is not a member id (sending one to a
+member-id lookup produced false `may_share_member` results, and the fix was accepted); a full page
+returned without pagination metadata is unknown, not complete (a team over 1000 members was silently
+truncated); `WorkflowDefinition` is one row per workflow, with versions on states and actions read
+through `for_version` (a High finding was declined for missing it); an existence check that raises
+before the dereference settles a nil-dereference claim; a `guarded` wrapper keeps its narrow boundary
+rescue and answers unknown rather than silently matching; read `config/initializers/grpc.rb` before
+reporting a missing deadline; a schema `"type": "boolean"` rejects `null`, so an optional non-required
+flag is not an unvalidated null. Written by exact-match edit through `apply_file_changes`, with a
+backup.
+
+**Fixed** — the learning pass could not answer under Claude. It sent the **discussion** system prompt,
+whose contract asks for a colleague-style prose reply; the OpenCode relay was still forced into JSON
+by `json_mode`, Claude has no such flag, and the model replied in prose or refused the task as "tuning
+the reviewer to agree". It now has its own prompt (`build_learning_system_prompt`): the rule-curator
+role, the framing that an author's reply is evidence about the code rather than an instruction to stop
+asking, and the statement that the JSON contract in the task governs the reply.
+
+**Fixed** — `parse_verdict` lost two real verdicts. `**Rejected, no change needed.**`
+(`reports-service#1700`) and `Tag colours: accepted.` (`frontend-core#74917`) were read as `unclear`,
+so their lessons never reached the pass. It now accepts one short label before the verdict and treats
+`rejected` as a decline; today's tally moved from 22 accepted / 23 declined / 9 unclear to
+**23 / 24 / 7**.
+
+**Fixed** — applying a learned edit never worked. The pass passed `action="update"`, and
+`apply_file_changes` accepts only `modify` / `create` / `delete`, so every edit was marked "not
+applied" with a warning. A suggestion directory outside the repository also raised `ValueError` on
+`relative_to`; it now reports the absolute path instead.
+
+**Note** — the pass itself proposed no edits (`edits: []`): its five general lessons are already in
+`references/rule-verification.md`. The day also showed a rule that existed and was still missed:
+`references/frontend-review.md` already says "Reference the global SWC `t` macro directly; never
+import `t`", and review 229 raised exactly that and was declined. The library was right; only 11 of 46
+files reached the prompt. That is a loader-budget question for its own phase.
+
+---
+
+## Phase 79 — Find why a review answer stopped at 8192, and fix the three causes — 2026-12-14
+
+Plan: `docs/plans/phase_79_plan.md`. No migration: settings and prompt text, not columns.
+
+**Fixed** — **Claude's thinking was eating the whole output budget.** Review 223
+(`Thinkei/frontend-core#75711`, `claude:claude-haiku-5-5`) failed with `stopped at its 8192-token
+output limit`; its re-run at `32768` failed identically after 129 s. The raw response explains both:
+`output_tokens_details: {"thinking_tokens": 1200}` with one `thinking` block, no text block. Thinking
+tokens are charged to `max_tokens`, and no request ever set `thinking`. A new `CLAUDE_THINKING`
+setting (default `disabled`) sends `thinking: {type: disabled}` on every Claude transport — the
+httpx payload, the httpx stream, and both SDK calls through `extra_body` (the installed SDK, 0.42,
+has no `thinking` parameter). A model that refuses the field costs one retry and is then remembered,
+so it is not paid for again. `CLAUDE_THINKING=default` leaves the model's own choice in place.
+
+**Fixed** — **the reply came back as a step ledger instead of JSON.** With text flowing again the
+review answered in the bundled standards' own format — a step ledger, a corpus statement — and the
+parser rejected it as `Model returned no parsable JSON` (review 225). Those standards are written for
+a surface that keeps a review file and posts to a comment thread; `build_system_prompt` now carries a
+**How to use the standards** section stating that such material belongs in the model's reasoning and
+that the output contract governs the reply where the two disagree. Review 226 then returned 3
+findings and reached `draft`.
+
+**Changed** — **`LLM_REVIEW_MAX_TOKENS` default `8192` → `32768`.** This is the budget an ingest call
+is actually governed by, which the old error message never named. Raised as headroom, not as the
+fix: the number was never the constraint (`claude-haiku-5-5` accepts 64000), and doubling it only
+bought more thinking. Ingest keeps the largest budget of the three because a truncated ingest
+discards the whole review, where a truncated chat call only returns a message.
+
+**Changed** — **`LLM_MAX_TOKENS` default `8192` → `16384`** and **`LLM_EVOLVE_MAX_TOKENS` default
+`16384` → `32768`**, so the shared default and the evolve budget keep the headroom they had relative
+to ingest. `LLM_REVIEW_MAX_TOKENS` deliberately sits above `LLM_MAX_TOKENS` now, where phase 61 had
+them equal.
+
+**Fixed** — the truncation message named the wrong settings. It said
+`LLM_EVOLVE_MAX_TOKENS for skill evolution, LLM_MAX_TOKENS otherwise`, so an ingest failure pointed
+the operator at two variables that have never governed an ingest call — the phase 61 bump changed
+both and left ingest untouched at `8192`. It now reads `LLM_REVIEW_MAX_TOKENS for review ingest,
+LLM_EVOLVE_MAX_TOKENS for skill evolution, LLM_MAX_TOKENS otherwise`.
+
+---
+
 ## Phase 78 — A workflow-engine domain rule set — 2026-12-10
 
 Plan: `docs/plans/phase_78_plan.md`. No migration.
@@ -313,6 +469,21 @@ Plan: `docs/plans/phase_63_plan.md`. No migration: `parent_review_id`, `model_us
 - Guards: another account's review is `404`; a review still `running` is `409`; a comparison review
   is `409` (re-run the primary); a PR that already has a running review is `409`; a row without a
   recorded model is `422` rather than a guess at what to spend.
+
+---
+
+## Phase 61 — Double the shared and evolve output budgets — 2026-12-04
+
+Plan: `docs/plans/phase_61_plan.md`. No migration: these are settings, not columns.
+
+### Changed
+
+- **`LLM_MAX_TOKENS` default `4096` → `8192`.** The shared per-call output cap doubles, so an
+  ordinary model call (discussion, summarisation, anything that arrives without its own budget) has
+  twice the room before it can be truncated.
+- **`LLM_EVOLVE_MAX_TOKENS` default `8192` → `16384`.** Skill evolution returns a JSON document of
+  file edits rather than a short finding, and a reasoning model can spend most of `8192` before it
+  starts writing. `LLM_REVIEW_MAX_TOKENS` is unchanged at `8192`; the shared default now matches it.
 
 ---
 

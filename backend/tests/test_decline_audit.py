@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import SimpleNamespace
 from typing import cast
 
 from sqlalchemy.orm import Session
@@ -21,7 +22,7 @@ from app.models.review import (
     ThreadRound,
     ThreadStatus,
 )
-from app.services import decline_audit_service, review_pipeline
+from app.services import decline_audit_service, keys_service, llm_service, prompts, review_pipeline
 from tests.conftest import start_review
 from tests.fixtures import provision
 from tests.test_review_pipeline import FINDINGS, configure
@@ -373,3 +374,88 @@ def test_the_audit_refreshes_the_threads_ingest_added(monkeypatch):
     assert result is not None
     rows = json.loads(result)
     assert rows[0]["decline_evidence"] == "Declined. Covered by the spec."
+
+
+def test_a_prose_answer_skips_the_batch_instead_of_failing_the_review(monkeypatch):
+    """Claude has no `json_mode`; a prose reply used to escape the batch guard and leave the review
+    `running` forever (phase 81)."""
+    entries = [
+        {
+            "thread_id": 7,
+            "file_path": "src/a.tsx",
+            "line_number": 4,
+            "finding": "**Medium.** the observer re-triggers itself",
+            "decline_evidence": "Declined. The observer disconnects first.",
+            "source_turn": None,
+        }
+    ]
+
+    async def fake_credentials(_db, _user_id, _provider):
+        return object()
+
+    async def fake_generate(_credentials, _model, _system, _user_prompt, **_kwargs):
+        return SimpleNamespace(text="I'm not able to make a verdict here, because I wasn't given the code.")
+
+    monkeypatch.setattr(keys_service, "credentials_for_provider", fake_credentials)
+    monkeypatch.setattr(llm_service, "generate", fake_generate)
+
+    class _Snap:
+        def flush(self):
+            return None
+
+        def expire(self, obj, _names):
+            return None
+
+    review = SimpleNamespace(
+        id=9,
+        parent_review_id=1,
+        user_id=1,
+        model_used="ollama-local:llama3",
+        skill_foundation="code-review",
+        threads=[],
+        skill_overlays=None,
+    )
+    source = SimpleNamespace(id=1, threads=[])
+    for entry in entries:
+        entry["thread_id"] = 7
+    monkeypatch.setattr(
+        decline_audit_service,
+        "_entries",
+        lambda *args, **kwargs: [dict(entry) for entry in entries],
+    )
+
+    class _DB2:
+        def get(self, _model, _id):
+            return source
+
+        def flush(self):
+            return None
+
+    result = asyncio.run(
+        decline_audit_service.audit(
+            cast(Session, _DB2()), cast(CodeReview, review), files=[SimpleNamespace(path="src/a.tsx")]
+        )
+    )
+
+    assert result is None, "an unparsable answer records nothing and does not raise"
+
+
+def test_the_audit_prompt_carries_the_code_and_its_own_contract():
+    entries = [
+        {
+            "thread_id": 7,
+            "file_path": "src/a.tsx",
+            "line_number": 4,
+            "finding": "**Medium.** the observer re-triggers itself",
+            "decline_evidence": "Declined. The observer disconnects first.",
+        }
+    ]
+    prompt = prompts.build_decline_audit_prompt(entries, {"src/a.tsx": "  40| + observer.disconnect()"})
+
+    assert "## src/a.tsx" in prompt
+    assert "40| + observer.disconnect()" in prompt
+    assert "Return ONLY this JSON object" in prompt
+    # Its own role, not the discussion contract.
+    system = prompts.build_audit_system_prompt("# Review standards\n\nrule one")
+    assert "re-checking findings this reviewer raised" in system
+    assert "discussing a code review finding with a colleague" not in system

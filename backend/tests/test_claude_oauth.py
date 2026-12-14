@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import json
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pytest
 from sqlalchemy import text
 
@@ -413,6 +415,78 @@ def test_claude_payloads_never_send_temperature():
         for oauth in (True, False):
             payload = llm_service.claude_message_payload(model, "s", "u", 5, oauth=oauth)
             assert "temperature" not in payload
+
+
+# -------------------------------------------------------------------------------------- thinking
+
+
+def test_claude_payloads_disable_thinking_by_default(monkeypatch):
+    """Thinking tokens are charged to `max_tokens`: a review can spend the whole budget on them.
+
+    Review 223 returned no text block at all on 8192, and its re-run burned 32768 the same way
+    (phase 79).
+    """
+    monkeypatch.setattr(llm_service, "_THINKING_UNSUPPORTED", set())
+    monkeypatch.setattr(get_settings(), "claude_thinking", "disabled")
+    for oauth in (True, False):
+        payload = llm_service.claude_message_payload("claude-haiku-5-5", "s", "u", 5, oauth=oauth)
+        assert payload["thinking"] == {"type": "disabled"}
+
+
+def test_claude_thinking_can_be_left_to_the_model(monkeypatch):
+    monkeypatch.setattr(get_settings(), "claude_thinking", "default")
+    payload = llm_service.claude_message_payload("claude-haiku-5-5", "s", "u", 5, oauth=True)
+    assert "thinking" not in payload
+
+
+def test_a_model_without_thinking_is_retried_without_the_field(monkeypatch):
+    """A model that rejects the field costs one retry, then the field stops being sent to it."""
+    bodies: list[dict] = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        if "thinking" in bodies[-1]:
+            return httpx.Response(
+                400,
+                json={
+                    "type": "error",
+                    "error": {
+                        "type": "invalid_request_error",
+                        "message": "thinking is not supported for this model",
+                    },
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "content": [{"type": "text", "text": "{}"}],
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+                "stop_reason": "end_turn",
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kwargs: real_client(transport=transport, **kwargs)
+    )
+    monkeypatch.setattr(llm_service, "_THINKING_UNSUPPORTED", set())
+    monkeypatch.setattr(get_settings(), "claude_thinking", "disabled")
+
+    payload = llm_service.claude_message_payload("claude-3-5-haiku", "s", "u", 5, oauth=True)
+    body = asyncio.run(
+        llm_service._post_claude_messages("https://example.test/v1/messages", {}, payload)
+    )
+
+    assert len(bodies) == 2
+    assert "thinking" in bodies[0]
+    assert "thinking" not in bodies[1]
+    assert body["stop_reason"] == "end_turn"
+    assert "claude-3-5-haiku" in llm_service._THINKING_UNSUPPORTED
+    # And the next call for that model no longer pays for the rejected request.
+    assert "thinking" not in llm_service.claude_message_payload(
+        "claude-3-5-haiku", "s", "u", 5, oauth=True
+    )
 
 
 def test_the_model_catalogue_drops_deprecated_entries(client):

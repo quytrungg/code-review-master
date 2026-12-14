@@ -12,7 +12,7 @@ gh api repos/OWNER/REPO/pulls/<n>/comments
 gh api repos/OWNER/REPO/pulls/<n>/reviews
 ```
 
-A reviewer or bot can post threads mid-review, so a comment list read at Step 0 is stale by the time you post. Classify the threads you find as fix, reply, stale, or duplicate. Reply on the existing thread instead of opening a second one for the same finding, and disclose the duplicate if you already posted one.
+A reviewer or bot can post threads mid-review, so a comment list read at Step 0 is stale by the time you post. Classify the threads you find as fix, reply, stale, or duplicate. Reply on the existing thread instead of opening a second one for the same finding, and disclose the duplicate if you already posted one. A finding carries one identity for the life of the pull request — path, line and title — and a later pass reports it as still valid, fixed or stale instead of posting it again.
 
 Diff each new finding against your own earlier findings on the same hunk, not only against other reviewers' threads. Two findings that pull one seam in opposite directions cannot both be satisfied: when a new finding reverses an earlier one, post it as a reply on that thread stating the changed premise and which reading now holds. A reversal posted as a fresh thread leaves the author choosing between two instructions, and the reviewer no longer owns the direction.
 

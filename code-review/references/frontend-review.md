@@ -92,7 +92,7 @@ Report missing wiring only when the current module contract requires it and the 
 
 ## Internationalization
 
-- Reference the global SWC `t` macro directly; never import `t`.
+- Reference the global SWC `t` macro directly; never import `t`. The build injects `t` into every module, so no file provides it and no file needs to: a missing import is not evidence of a missing binding. Neither the finding nor the question "`t` may be out of scope here" is reportable — the second is the shape that costs a turn and gets declined.
 - Keep plural grammar inside ICU syntax rather than concatenating counts or branching English in code.
 - Call `Intl.formatMessage` inside a function body or `useMemo`, not as an eager module-scope value.
 - Build module-scope translated configuration through a factory. Route-config `title` and applicable breadcrumb text use the current callable form rather than root-scope translation.

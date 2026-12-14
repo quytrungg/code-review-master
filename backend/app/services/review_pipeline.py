@@ -35,6 +35,7 @@ from app.models.review import (
 from app.schemas.review import RawFinding
 from app.services import (
     checks_service,
+    claim_filters,
     decline_audit_service,
     finding_search,
     github_inbox_service,
@@ -786,6 +787,9 @@ async def execute(
             warnings.append(f"Ignored a malformed finding: {exc.errors()[0].get('msg', 'invalid')}")
 
     anchored = anchor_findings(findings, files, warnings)
+    # A claim the library already refutes is dropped here, before it can take a slot or reach a thread
+    # (phase 82). Reported in the notes, never silently.
+    anchored = claim_filters.suppress_known_false_claims(anchored, warnings)
     anchored_checks = check_findings(check_hits, files, warnings)
     # Checks first, so `dedupe_findings` sees them as the incumbent on their line.
     anchored = dedupe_findings(anchored_checks + anchored, warnings)

@@ -7,6 +7,7 @@
 - Scope every object lookup and relationship mutation to an authorized user, membership, organisation, or parent resource. Unpredictable identifiers do not replace authorization.
 - Validate all foreign keys and indirect identifiers supplied by users before mass assignment. Strong parameters prevent field injection; they do not prove ownership.
 - Authorize at every externally reachable boundary and again where background or service execution can bypass the controller's established scope.
+- A permission, visibility or flag finding names the policy method, scope parameter or flag read that decides the behaviour, and quotes it. Where scope is enforced server-side, the finding states how the client could observe or widen it; where a flag gates the payload, the finding quotes the flag read that produces the shorter payload.
 - Test negative cross-user and cross-organisation cases for every object reference, including URL, body, query, association, email, username, and business identifiers.
 - Do not expose internal authorization reason codes or state that enables boundary enumeration. Follow the current API contract for 403 versus 404; the external IDOR policy's 404 preference is not automatically universal.
 - Trace tenant scope to the first lookup derived from the authenticated boundary. Scoping a later query is insufficient when the member, organisation, or parent used to derive it was fetched globally.

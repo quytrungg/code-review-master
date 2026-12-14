@@ -184,8 +184,8 @@ def _truncation_error(
         detail += f" ({reasoning} tokens went to reasoning)"
     return LLMError(
         detail
-        + ". Raise the output limit (LLM_EVOLVE_MAX_TOKENS for skill evolution, LLM_MAX_TOKENS "
-        "otherwise) or shorten the prompt."
+        + ". Raise the output limit (LLM_REVIEW_MAX_TOKENS for review ingest, LLM_EVOLVE_MAX_TOKENS "
+        "for skill evolution, LLM_MAX_TOKENS otherwise) or shorten the prompt."
     )
 
 
@@ -193,6 +193,34 @@ def _token(value) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return None
     return value
+
+
+# Models that refused `thinking: {"type": "disabled"}` in this process. Remembering one means the
+# rejected request is paid for once, not on every call.
+_THINKING_UNSUPPORTED: set[str] = set()
+
+
+def claude_thinking_field(name: str) -> dict:
+    """`thinking` turned off for a Claude request, unless the model has already refused the field.
+
+    Claude's newer generations think before answering and the thinking tokens are charged to
+    `max_tokens`, so a review call can spend the whole budget deliberating and return no text block
+    at all — review 223 burned 8192 that way and its re-run (#224) burned 32768 the same way.
+    `CLAUDE_THINKING=default` leaves the model's own choice alone.
+    """
+    if get_settings().claude_thinking.strip().lower() != "disabled":
+        return {}
+    if name in _THINKING_UNSUPPORTED:
+        return {}
+    return {"thinking": {"type": "disabled"}}
+
+
+def note_thinking_unsupported(name: str, detail: str) -> bool:
+    """Remember a model that rejected the field, so its next request omits it. True if it did."""
+    if "thinking" not in (detail or "").lower():
+        return False
+    _THINKING_UNSUPPORTED.add(name)
+    return True
 
 
 def claude_usage(payload: dict | list) -> tuple[int | None, int | None]:
@@ -585,18 +613,32 @@ def claude_message_payload(
         "max_tokens": max_tokens,
         "system": claude_system_prompt(system_prompt, oauth=oauth),
         "messages": [{"role": "user", "content": user_prompt}],
-    }
+    } | claude_thinking_field(name)
 
 
 async def _post_claude_messages(
     url: str, headers: dict[str, str], payload: dict, timeout: float | None = None
 ) -> dict:
     """One Messages request; the seam tests capture, and the only place raw Claude errors map."""
+    limit = timeout or get_settings().llm_timeout_s
+
+    async def send(body: dict):
+        async with httpx.AsyncClient(timeout=limit) as client:
+            return await client.post(url, json=body, headers=headers)
+
     try:
-        async with httpx.AsyncClient(timeout=timeout or get_settings().llm_timeout_s) as client:
-            response = await client.post(url, json=payload, headers=headers)
+        response = await send(payload)
     except httpx.HTTPError as exc:
         raise LLMError(f"Could not reach Claude: {exc.__class__.__name__}") from exc
+
+    # A model without thinking support rejects the field outright; drop it and try this call again.
+    if response.status_code == 400 and "thinking" in payload:
+        if note_thinking_unsupported(str(payload.get("model") or ""), response.text):
+            retry = {key: value for key, value in payload.items() if key != "thinking"}
+            try:
+                response = await send(retry)
+            except httpx.HTTPError as exc:
+                raise LLMError(f"Could not reach Claude: {exc.__class__.__name__}") from exc
 
     if response.status_code in (401, 403):
         detail = (response.text or "").strip()[:200]
@@ -753,16 +795,33 @@ async def _generate_claude(
         api_key=credentials.api_key, base_url=credentials.base_url or None
     )
     started = time.monotonic()
-    try:
+    # The SDK (0.42) has no `thinking` parameter, so the field travels in `extra_body`; an empty
+    # mapping is a no-op.
+    thinking = claude_thinking_field(name)
+
+    async def create(extra_body: dict):
         # No `temperature`: newer Claude models reject it (see `claude_message_payload`).
-        message = await client.messages.create(
+        return await client.messages.create(
             model=name,
             max_tokens=max_tokens,
             system=system_prompt,
             messages=[{"role": "user", "content": user_prompt}],
+            extra_body=extra_body,
         )
+
+    try:
+        message = await create(thinking)
     except APIError as exc:
-        raise LLMError(f"Claude API error: {getattr(exc, 'message', str(exc))}") from exc
+        detail = getattr(exc, "message", str(exc))
+        # A model without thinking support rejects the field; retry once without it.
+        if not (thinking and note_thinking_unsupported(name, detail)):
+            raise LLMError(f"Claude API error: {detail}") from exc
+        try:
+            message = await create({})
+        except APIError as retry_exc:
+            raise LLMError(
+                f"Claude API error: {getattr(retry_exc, 'message', str(retry_exc))}"
+            ) from retry_exc
     finally:
         await client.close()
 
@@ -1249,6 +1308,8 @@ async def _stream_claude(
     )
     started = time.monotonic()
     parts: list[str] = []
+    # The SDK (0.42) has no `thinking` parameter, so the field travels in `extra_body`.
+    thinking = claude_thinking_field(name)
     try:
         # No `temperature`: newer Claude models reject it (see `claude_message_payload`).
         async with client.messages.stream(
@@ -1256,6 +1317,7 @@ async def _stream_claude(
             max_tokens=max_tokens,
             system=system_prompt,
             messages=[{"role": "user", "content": user_prompt}],
+            extra_body=thinking,
         ) as stream:
             async for text in stream.text_stream:
                 if text:
@@ -1263,7 +1325,10 @@ async def _stream_claude(
                     on_delta(text)
             message = await stream.get_final_message()
     except APIError as exc:
-        raise LLMError(f"Claude API error: {getattr(exc, 'message', str(exc))}") from exc
+        detail = getattr(exc, "message", str(exc))
+        # A stream cannot be retried mid-flight; remember the model so the next call omits the field.
+        note_thinking_unsupported(name, detail)
+        raise LLMError(f"Claude API error: {detail}") from exc
     finally:
         await client.close()
 

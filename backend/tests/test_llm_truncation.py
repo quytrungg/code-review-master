@@ -43,6 +43,9 @@ def _opencode_model() -> llm_service.ModelRef:
 
 
 def test_generate_raises_when_the_relay_reports_length(monkeypatch):
+    # The budget comes from the setting, so the assertion tracks the default instead of pinning it.
+    limit = get_settings().llm_max_tokens
+
     def handler(request):
         return httpx.Response(
             200,
@@ -56,8 +59,8 @@ def test_generate_raises_when_the_relay_reports_length(monkeypatch):
                 ],
                 "usage": {
                     "prompt_tokens": 17894,
-                    "completion_tokens": 4096,
-                    "completion_tokens_details": {"reasoning_tokens": 4096},
+                    "completion_tokens": limit,
+                    "completion_tokens_details": {"reasoning_tokens": limit},
                 },
             },
         )
@@ -77,10 +80,22 @@ def test_generate_raises_when_the_relay_reports_length(monkeypatch):
         )
 
     message = str(caught.value)
-    assert "OpenCode Zen stopped at its 4096-token output limit" in message
-    assert "4096 tokens went to reasoning" in message
+    assert f"OpenCode Zen stopped at its {limit}-token output limit" in message
+    assert f"{limit} tokens went to reasoning" in message
     assert "LLM_EVOLVE_MAX_TOKENS" in message
     assert "empty response" not in message
+
+
+def test_truncation_message_names_the_setting_that_governs_the_call():
+    # The budget is read from the settings, so this test tracks the defaults instead of pinning them.
+    limit = get_settings().llm_review_max_tokens
+    message = str(llm_service._truncation_error("Claude", "claude-haiku-5-5", limit))
+
+    assert f"Claude stopped at its {limit}-token output limit" in message
+    # An ingest failure used to point the operator at two settings that never govern an ingest call.
+    assert "LLM_REVIEW_MAX_TOKENS for review ingest" in message
+    assert "LLM_EVOLVE_MAX_TOKENS for skill evolution" in message
+    assert "LLM_MAX_TOKENS otherwise" in message
 
 
 def test_generate_forwards_the_call_budget_and_reasoning_effort(monkeypatch):

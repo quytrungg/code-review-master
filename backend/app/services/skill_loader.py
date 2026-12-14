@@ -44,7 +44,20 @@ GENERIC_HINTS = frozenset(
 )
 DEFAULT_MAX_CHARS = 80_000
 # The share of the budget the contract files may claim before a domain file gets a turn.
-CORE_SHARE = 0.7
+CORE_SHARE = 0.55
+# The stack a changed file belongs to, named by a `*-review.md` router at the references root
+# (`frontend-review.md`, `ruby-and-rails-review.md`, `mobile-review.md`). A router is guaranteed a
+# turn: `frontend-review.md` is the file that says how this repository writes a React claim — the
+# global `t` macro, the design-system props — and at 40,609 characters it could never fit beside the
+# contract, so a frontend change shipped without it and review 229 raised a `t` import that the rule
+# already forbids (phase 81).
+STACK_TERMS = frozenset({"frontend", "ruby", "rails", "mobile", "ios", "android"})
+# Below this much room a truncated router teaches nothing, so it is skipped and reported instead.
+MIN_TRUNCATE_CHARS = 4_000
+# The most of the budget one stack router may claim, reserved out of the domain's allowance. Two
+# frontend files in this library are 40,609 and 42,552 characters: without a reservation, a PR that
+# touches several domains spends the budget on the smaller domain files and drops the router (phase 81).
+STACK_SHARE = 0.4
 
 
 @dataclass
@@ -103,6 +116,19 @@ def _is_core(relative_path: str) -> bool:
     """True for a file that holds the review contract rather than one domain's rules."""
     lower = relative_path.lower()
     return any(term in lower for term in CORE_TERMS)
+
+
+def _is_stack_router(relative_path: str, hints: set[str]) -> bool:
+    """True for the router of the stack the diff is written in — `frontend-review.md` for a `.tsx`.
+
+    Only a router at the references root counts: `frontend-review.md` is the frontend's, while
+    `reports-domain-review.md` is one domain's and competes as a domain file.
+    """
+    if not relative_path.startswith("references/") or relative_path.count("/") != 1:
+        return False
+    if not relative_path.endswith("-review.md"):
+        return False
+    return bool(_tokens(relative_path) & STACK_TERMS & hints)
 
 
 def _size(path: Path) -> int:
@@ -176,14 +202,31 @@ def load_bundle(
     # contract go first without a share leaves a React change with no React rules (phase 77).
     candidates = [(relative, path) for relative, path in files if relative not in entry_relatives]
     core = sorted((item for item in candidates if _is_core(item[0])), key=_core_rank)
-    domain = sorted((item for item in candidates if not _is_core(item[0])), key=rank)
+    stack = sorted(
+        (item for item in candidates if not _is_core(item[0]) and _is_stack_router(item[0], hints)),
+        key=lambda item: (-_score(item[0], hints), item[0]),
+    )
+    stack_relatives = {relative for relative, _ in stack}
+    domain = sorted(
+        (
+            item
+            for item in candidates
+            if not _is_core(item[0]) and item[0] not in stack_relatives
+        ),
+        key=rank,
+    )
+    # A domain file that matched a *module* hint (the feature being changed) is more specific than the
+    # stack's router, so it ships first; the router then still gets its guaranteed turn before the files
+    # that matched only the language (phase 78 kept the detail, phase 81 guarantees the router).
+    domain_specific = [item for item in domain if _tokens(item[0]) & (hints - GENERIC_HINTS)]
+    domain_rest = [item for item in domain if item not in domain_specific]
 
     chunks: list[str] = []
     included: list[str] = []
     skipped: list[str] = []
     remaining = budget
 
-    def pack(relative: str, path: Path, allowance: int) -> None:
+    def pack(relative: str, path: Path, allowance: int, *, truncate: bool = False) -> None:
         nonlocal remaining
         try:
             body = path.read_text(encoding="utf-8", errors="replace").strip()
@@ -199,6 +242,12 @@ def load_bundle(
         if len(block) > min(remaining, allowance):
             if not included and remaining > 1000:
                 # Always honour the entry file even if it alone exceeds the budget.
+                capped, _ = _cap(block, remaining)
+                chunks.append(capped)
+                included.append(relative)
+                remaining -= len(capped)
+            elif truncate and remaining >= MIN_TRUNCATE_CHARS:
+                # A router is written most-general-first, so its head is the part that must survive.
                 capped, _ = _cap(block, remaining)
                 chunks.append(capped)
                 included.append(relative)
@@ -220,7 +269,28 @@ def load_bundle(
         before = remaining
         pack(relative, path, core_allowance)
         core_allowance -= before - remaining
-    for relative, path in domain:
+    # The stack's router is reserved out of the domain allowance before any domain file competes: a PR
+    # that touches two domains otherwise spends the room on the smaller domain files and drops the file
+    # that says how the changed stack is written (phase 81).
+    stack_reserve = min(
+        sum(min(_size(path), int(budget * STACK_SHARE)) for _relative, path in stack),
+        int(budget * STACK_SHARE),
+    )
+    domain_allowance = max(0, remaining - stack_reserve)
+
+    # The domain's own files that matched the feature ship first, then the stack's router — it decides
+    # whether a claim about a framework or a macro is a claim at all — then the rest of the domain. Only
+    # the first router may be truncated: a second one cut in half is a fragment, not a standard.
+    for relative, path in domain_specific:
+        pack(relative, path, min(remaining, domain_allowance))
+    for index, (relative, path) in enumerate(stack):
+        pack(relative, path, remaining, truncate=index == 0)
+    for relative, path in domain_rest:
+        # Once a candidate has been skipped the budget is under pressure, so irrelevant filler (a file
+        # that matched no hint) is dropped rather than spending the room nothing else wanted.
+        if skipped and _score(relative, hints) == 0:
+            skipped.append(relative)
+            continue
         pack(relative, path, remaining)
 
     header = (
