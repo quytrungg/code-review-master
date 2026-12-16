@@ -7,6 +7,42 @@ Step 4 rules. Each one decides whether a claim survives into the report. Read th
 Call a claim verified only when the check ran against the reviewed head and you can name the command or the file you read. **A claim whose truth turns on what a spec, a mock or a framework does when run is settled by running the named example at the head and quoting its result.** Until it runs, the claim is a question, and the observation that would settle it travels beside the grade. A claim that changes the verdict gets re-read. A reviewer's or bot's severity label is not authoritative when the mechanism differs, so reclassify rather than inherit it: an availability or cost item that arrives labelled as a missing security control is still an availability item.
 - **When a finding claims a framework call raises on a value the diff builds, quote the layer that consumes that value before the framework — a helper that stringifies, coerces or wraps it defeats the claim — and run the named example at the head before grading it High.**
 
+## The evidence boundary (what the diff cannot prove)
+
+This pass sees the PR title, the first part of the PR description and the numbered diff hunks. It does not
+see the rest of the file, the callee, the base class, the concern, the serializer, the initializer, the
+schema, the registry, the sibling test, or the ticket's acceptance criteria. A claim about any of those is
+a guess, and the author answers it with a line the reviewer never saw — three declines in four read exactly
+this way. So:
+
+- **Provability comes first.** A finding is admissible only when its evidence is in the text you were
+  given: the shown hunks, the PR description, or a ticket quoted in it. If the proof lives in code you
+  cannot see, do not write the finding. Write nothing, or write one question marked as one.
+- **A missing guard, marker, rescue or callback is not a finding** unless the diff shows the value used
+  without it and the guarding code is absent from the diff too. "The base service may handle it" is the
+  author's answer, not yours to assume — and "no guard here" where the guard lives one line up, in a
+  concern, or in the callee is the commonest decline there is.
+- **A name you cannot find is not an absence.** A method or constant absent from the shown hunks can be a
+  private method lower in the same file, or defined on the base class; the diff never shows that. Never
+  write "is never defined" from a hunk.
+- **The ticket is a contract only when it is quoted.** If the description does not carry the acceptance
+  criterion, do not claim the code contradicts one; ask in one line, or leave it out.
+- **A fix is a claim too.** "Add it to the dependency array", "gate the hook call", "move the check
+  earlier" are claims about code you cannot see and rules already settled (a hook cannot be called
+  conditionally; an unstable dependency re-runs the effect). Propose nothing whose safety you cannot read
+  off the diff.
+- **Name the caller or drop the state.** A finding about a state the code can reach ("slots are zero with
+  no banner", "a flag lookup that hangs") points at the shown line that produces that state. If no shown
+  caller can produce it, the state is hypothetical and the finding is declined.
+- **A pattern the diff repeats is intent.** When the change repeats a shape (the same catalog block eight
+  times, a route beside its sibling, the same guard twice) that repetition is a decision, not an
+  oversight. Calling the pattern wrong needs the one thing you cannot see: the other occurrences' code.
+- **Test findings quote the assertion.** "The title says X but the assertion checks Y" is a nit, not a
+  finding; "the test is weak" without the missing assertion named is declined; and a test whose setup
+  already covers it (`waitFor` retries, `getByRole('status')` present) is not missing it.
+- **No hedges.** If the finding's sentence carries "if", "unless", "may", "could", "confirm" or "verify
+  whether", the claim is not verified. Verify it from the diff and state it flatly, or drop it.
+
 ## The change's own contract decides first
 
 A change is written to a ticket and a plan, and both are evidence of intent: an acceptance criterion that

@@ -9,6 +9,37 @@ refer to `backend/alembic/versions/`.
 
 ---
 
+## Phase 83 — Stop the reviewer claiming what it cannot see (evidence boundary) — 2026-12-15
+
+Plan: `docs/plans/phase_83_plan.md`. No migration, no application code. The 512-pair analysis behind the
+rules was kept local, not committed.
+
+**Understood** — 512 declined findings read as (finding, reply) pairs. 511 replies are from
+`eh-agent-sandbox[bot]`. Three in four declines are "the code already does it": a callee that rescues or
+compacts, a definition that is a private method lower in the file or on the base class, an index
+maintained at creation, a test that already asserts the thing. One in seven is "the AC or plan asks for
+this". The rest is proposed fixes that would have broken something (a conditional hook, a dependency
+loop), states no caller can produce, the repo's own repeated pattern called wrong, wrong Ruby/React
+semantics, style. **40% of declined findings were hedged** ("if", "unless", "may", "confirm").
+
+**Root cause** — the review prompt is the PR description plus numbered diff hunks plus the skill files;
+there is no repository, no callee, no ticket text. The library said "read the layer that would carry the
+mechanism and name the line", which this reviewer cannot do — so it guessed and posted the guess as a
+finding. The rules were right for a reviewer with repository access and wrong for this one.
+
+**Changed** — `code-review/references/rule-verification.md` gains **The evidence boundary (what the diff
+cannot prove)**: provability from the given text first; a missing guard/marker/rescue is not a finding
+unless the diff shows the value used without it; a name you cannot find is not an absence; the ticket is
+a contract only when quoted; a fix is a claim too; name the caller or drop the state; a pattern the diff
+repeats is intent; test findings quote the assertion; no hedges. `SKILL.md` Step 4 gains a sixth check,
+**Only the diff is evidence**, pointing at that section so the gate travels in the entry file. Written
+through `apply_file_changes` with a backup.
+
+**Verified** — both texts are in the bundle for a frontend path set and a Ruby path (119,768 chars on the
+`frontend-core#74917` file set); `pytest -q` → 618 passed.
+
+---
+
 ## Phase 82 — What the declines say, and a filter for the one that keeps coming back — 2026-12-14
 
 Plan: `docs/plans/phase_82_plan.md`. Analysis: `docs/analysis/2026-12-14-declined-findings.md`. No
